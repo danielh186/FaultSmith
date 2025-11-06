@@ -1,12 +1,19 @@
+"""USB helper functions for finding device paths, hub paths, and port numbers.
+
+This module provides functions to locate USB devices by devfs path, bus/device number,
+or tty path. It also allows mapping devices to their USB hub path and port number,
+which can be used with `uhubctl` for power switching on supported hubs.
+"""
+
 import os
 import subprocess
 
 
 def find_usb_port_by_dev_path(dev_path: str) -> tuple[str, str]:
-    """
-    Find the USB hub_path and hub_port_num of a USB device by it's device path
-    in the devfs. The hub_path and hub_port_num can be used with uhubctl for
-    power switching (if the USB hub supports it).
+    """Find USB hub path and port number by devfs path.
+
+    The hub_path and hub_port_num can be used with uhubctl for power switching
+    (if the USB hub supports it).
 
     Args:
         dev_path (str): Devfs path of the USB device
@@ -17,7 +24,6 @@ def find_usb_port_by_dev_path(dev_path: str) -> tuple[str, str]:
     Returns:
         tuple[str, str]: (hub_path, hub_port_num)
     """
-
     # Get sysfs path using udevadm
     try:
         usb_rel_path = subprocess.check_output(
@@ -51,9 +57,8 @@ def find_usb_port_by_dev_path(dev_path: str) -> tuple[str, str]:
 
 
 def find_usb_port_by_busdev(bus_num: int, dev_num: int) -> tuple[str, str]:
-    """
-    Find the USB hub_path and hub_port_num of a USB device by it's Bus and
-    Device Number (can be found which `lsusb`).
+    """Find USB hub path and port number by bus device number (from `lsusb`).
+
     The hub_path and hub_port_num can be used with uhubctl for power switching
     (if the USB hub supports it).
 
@@ -67,7 +72,6 @@ def find_usb_port_by_busdev(bus_num: int, dev_num: int) -> tuple[str, str]:
     Returns:
         tuple[str, str]: (hub_path, hub_port_num)
     """
-
     # Zero-pad bus and device to 3 digits
     bus_str = f"{int(bus_num):03d}"
     dev_str = f"{int(dev_num):03d}"
@@ -80,8 +84,10 @@ def find_usb_port_by_busdev(bus_num: int, dev_num: int) -> tuple[str, str]:
 
 
 def find_usb_port_by_tty(tty: str) -> tuple[str, str]:
-    """
-    Find the USB hub_path and hub_port_num of a USB device by it's tty path
+    """Find USB hub path and port number by tty.
+
+    Find the USB hub_path and hub_port_num of a USB device by it's tty path.
+    Allows passing full path (`/dev/tty3`) or just the tty (`tty3`).
     The hub_path and hub_port_num can be used with uhubctl for power switching
     (if the USB hub supports it).
 
@@ -94,7 +100,6 @@ def find_usb_port_by_tty(tty: str) -> tuple[str, str]:
     Returns:
         tuple[str, str]: (hub_path, hub_port_num)
     """
-
     if not tty.startswith("/dev/tty"):
         tty = f"/dev/{tty}"
 
@@ -102,9 +107,9 @@ def find_usb_port_by_tty(tty: str) -> tuple[str, str]:
 
 
 def find_tty_by_id(serial_id: str) -> str:
-    """
-    Find the tty device path of a device by it's serial_id (/dev/serial/by-id)
-    Substring matching is used (check if one of the files in /dev/serial/by-id
+    """Find the devfs path of a device by it's serial_id.
+
+    Substring matching is used (check if one of the files in `/dev/serial/by-id`
     CONTAINS serial_id parameter)
 
     Args:
@@ -118,7 +123,6 @@ def find_tty_by_id(serial_id: str) -> str:
     Returns:
         str: Path to tty device (/dev/tty...)
     """
-
     by_id_path = "/dev/serial/by-id"
     if not os.path.exists(by_id_path):
         raise FileNotFoundError(
