@@ -1,10 +1,16 @@
+"""Abstract base class representing a generic hardware device.
+
+This class defines the core interface that all devices must implement.
+Subclasses should implement device-specific behavior for these abstract
+methods.
+"""
+
 from abc import ABC, abstractmethod
 from functools import wraps
 
 
 class Device(ABC):
-    """
-    Abstract base class representing a generic hardware device.
+    """Abstract base class representing a generic hardware device.
 
     This class defines the core interface that all devices must implement.
     Subclasses should implement device-specific behavior for these abstract
@@ -12,8 +18,7 @@ class Device(ABC):
     """
 
     def __init__(self, name: str | None = None, id: str | int = ""):
-        """
-        Initialize the base Device.
+        """Initialize the base Device.
 
         Args:
             name (str | None): Optional human-readable name of the device.
@@ -45,8 +50,7 @@ class Device(ABC):
 
     @abstractmethod
     def connect(self):
-        """
-        Connect to the device.
+        """Connect to the device.
 
         Establish a connection to the hardware, preparing it for operation.
         This may involve opening a serial port, USB interface, or network socket.
@@ -55,8 +59,7 @@ class Device(ABC):
 
     @abstractmethod
     def disconnect(self):
-        """
-        Disconnect from the device.
+        """Disconnect from the device.
 
         Cleanly close any open connections or interfaces.
         After calling this, `is_connected` should return False.
@@ -66,35 +69,27 @@ class Device(ABC):
     @property
     @abstractmethod
     def is_connected(self) -> bool:
-        """
-        Return True if the device is currently connected.
-        """
+        """Return True if the device is currently connected."""
         pass
 
     @abstractmethod
     def reset(self):
-        """
-        Reset the device to a known default state.
-        """
+        """Reset the device to a known default state."""
         pass
 
 
 class DeviceError(Exception):
-    """
-    Exception wrapper for device-related errors.
+    """Exception wrapper for device-related errors.
 
     This exception is raised by device methods that fail, and it wraps
     the original exception while preserving metadata about the device
     that caused it.
 
-    Attributes:
-        device (Device): The device instance that caused the error.
-        original_exception (Exception): The original exception that was caught.
-
-    Usage Example:
+    Example::
 
         try:
-            device.some_function()  # any method decorated with @handle_device_errors
+            # any method decorated with @handle_device_errors
+            device.some_function()
         except DeviceError as e:
             # Extract device metadata
             device_name = e.device.name
@@ -104,24 +99,27 @@ class DeviceError(Exception):
             original_type = type(e.original_exception).__name__
             original_msg = str(e.original_exception)
 
-            # Display nicely
-            print(f"[{device_name}-{device_id}] {original_type}: {original_msg}")
-
-    Notes:
-        - This allows you to distinguish which device caused an error
-            when managing multiple devices.
-        - The original exception is preserved as `original_exception` and
-            also accessible via standard Exception mechanisms.
     """
 
     def __init__(self, device, original_exception: Exception):
+        """Intializes a DeviceError.
+
+        Args:
+            device (Device): The device instance that caused the error.
+            original_exception (Exception): The original exception that was caught.
+
+        Notes:
+            - This allows you to distinguish which device caused an error
+                when managing multiple devices.
+            - The original exception is preserved as `original_exception` and
+                also accessible via standard Exception mechanisms.
+        """
         self.device = device
         self.original_exception = original_exception
 
 
 def handle_device_errors(func):
-    """
-    Decorator to catch exceptions and wrap them in a DeviceError.
+    """Decorator to catch exceptions and wrap them in a DeviceError.
 
     This ensures that all exceptions raised from device methods carry
     metadata about the device for easier handling, debugging and logging.
@@ -138,10 +136,9 @@ def handle_device_errors(func):
 
 
 def requires_connection(method):
-    """
-    Decorator to enforce that a device is connected before calling a method.
+    """Decorator to enforce that a device is connected before calling a method.
 
-    If the device is not connected, raises a DeviceError with a descriptive message.
+    If the device is not connected, raise DeviceError with a descriptive message.
     """
 
     @wraps(method)
