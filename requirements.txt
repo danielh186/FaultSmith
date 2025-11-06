@@ -1,0 +1,19 @@
+# ---------------------------------- Runtime --------------------------------- #
+tenacity
+timeout_decorator
+chipshouter
+
+# -------------------------------- Development ------------------------------- #
+tox
+pre_commit
+ruff
+# legacy: flake8 plugins
+    # flake8-docstrings
+    # flake8-isort
+    # flake8-print
+    # flake8-quotes
+    # flake8-string-format
+
+
+# ----------------------------- ChipShouter bugs ----------------------------- #
+six
