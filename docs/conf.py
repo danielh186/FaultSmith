@@ -80,6 +80,12 @@ autodoc_default_options = {
     'show-inheritance': True,
 }
 
+# For classes include docstrings from class definition and __init__ method
+autoclass_content = "both"
+napoleon_google_docstring = True
+napoleon_numpy_docstring = False
+napoleon_include_init_with_doc = False
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 
