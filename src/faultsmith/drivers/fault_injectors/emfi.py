@@ -8,6 +8,9 @@ class EMFI_Injector(ABC):
 
     Concrete implementations should provide a hardware-specific interface to
     arm and disarm the injector and to control the output voltage.
+
+    Properties:
+        voltage_range (int): asdf
     """
 
     def __init__(self):
@@ -17,6 +20,12 @@ class EMFI_Injector(ABC):
         open device handles, or configure default parameters.
         """
         super().__init__()
+
+    @property
+    @abstractmethod
+    def voltage_range(self) -> tuple[int, int]:
+        """Minimum and maximum voltage the device can glitch at."""
+        pass
 
     @property
     @abstractmethod

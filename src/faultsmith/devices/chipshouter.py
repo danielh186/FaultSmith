@@ -26,8 +26,8 @@ class ArmingTimeoutError(timeout_decorator.TimeoutError):
         """ArmingTimeoutError init function.
 
         Args:
-        message (str, optional): Exception message. Defaults to
-            "ChipShouter: Arming failed due to timeout!".
+            message (str, optional): Exception message. Defaults to
+                "ChipShouter: Arming failed due to timeout!".
         """
         super().__init__(message)
 
@@ -38,25 +38,28 @@ class ChipShouter(Device, EMFI_Injector):
     This class manages device discovery, serial connection, configuration,
     and EMFI-related functionality.
 
-    Args:
-        tty_or_id (str, optional):
-            Serial device path (e.g. `/dev/ttyUSB0`) or USB serial identifier
-            (e.g. `"NewAE_ChipSHOUTER_Serial"`). Defaults to device ID string.
+    Attributes:
+        Do not interact directly with _attributes!
+        Use corresponding properties instead.
+        They are only used to store values to reapply them after `reset()`.
 
-    Raises:
-        FileNotFoundError:
-            Raised if no matching device is found on the system.
+        _tty (str): Devfs path of the ChipSHOUTER tty. Default: `None`.
+        _hwtrig_mode (bool): Hardware trigger mode. Default: `False`.
+        _hwtrig_term (bool): Hardware trigger termination. Default: `False`.
+        _mute (bool): Mute ChipSHOUTER buzzer. Default: `False`.
+        _min_voltage (int): Minimum voltage. Default: `150`.
+        _max_voltage (int): Maximum voltage. Default: `500`.
     """
 
     @handle_device_errors
     def __init__(self, tty_or_id="NewAE_ChipSHOUTER_Serial"):
         """Initialize ChipShouter instance and resolve the serial port.
 
-        The method inspects either:
-        * A direct `/dev/tty*` path
-        * A USB device symbolic link from `/dev/serial/by-id/*`
+        The method inspects either a direct `/dev/tty*` path
+        or a substring of a device's serial id (from `/dev/serial/by-id`)
 
-        This only resolves the path; it does NOT open a communication session.
+        The __init__ function only resolves the devfs path.
+        It does NOT open a communication session or initialize the ChipSHOUTER.
 
         Args:
             tty_or_id (str, optional): Device path or USB serial ID.
@@ -84,6 +87,8 @@ class ChipShouter(Device, EMFI_Injector):
         self._hwtrig_mode = True
         self._hwtrig_term = False
         self._mute = True
+        self._min_voltage = 150
+        self._max_voltage = 500
 
     # ---------------------------------------------------------------------------- #
     #                              Device Base Methods                             #
@@ -141,6 +146,10 @@ class ChipShouter(Device, EMFI_Injector):
     # ---------------------------------------------------------------------------- #
     #                          EMFI_Injector Base Methods                          #
     # ---------------------------------------------------------------------------- #
+    @property
+    def voltage_range(self) -> tuple[int, int]:
+        """Minimum and maximum voltage the device can glitch at."""
+        return (self._min_voltage, self._max_voltage)
 
     @property
     def voltage(self) -> int:
@@ -162,11 +171,11 @@ class ChipShouter(Device, EMFI_Injector):
         """
         if value < 0:
             raise ValueError("Voltage cannot be negative")
-        if value > 500:
-            raise ValueError(f"{value} exceeds maximum voltage of 500V")
-        if value < 150:
+        if value > self._max_voltage:
+            raise ValueError(f"{value} exceeds maximum voltage of {self._max_voltage}")
+        if value < self._min_voltage:
             print(
-                "Warning: ChipShouter specifies minimum voltage of 150V. "
+                f"Warning: ChipShouter specifies minimum voltage of {self._min_voltage}. "
                 "Lower voltages may still work but without guarantee."
             )
 
@@ -193,9 +202,9 @@ class ChipShouter(Device, EMFI_Injector):
             self.cs.armed = True
 
         elif state == "disarmed":
-            # Always arm at 150V and then set the actual desired voltage
+            # Always arm at min_voltage and then set the actual desired voltage
             # https://github.com/newaetech/ChipSHOUTER/issues/5
-            self.cs.voltage = 150
+            self.cs.voltage = self._min_voltage
             self.cs.armed = True
 
         elif state == "fault":
