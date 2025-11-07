@@ -104,10 +104,9 @@ class Device(ABC):
 
         Notes:
             Subclasses can extend this constructor to initialize device-specific
-            attributes but must call `super().__init__()` to ensure correct
-            initialization.
+            attributes but must call this function (via super() or explicitly)
+            to ensure correct initialization.
         """
-        super().__init__()
         # Set name and identifier for device (used in logs and error handling)
         if not name:
             name = self.__class__.__name__

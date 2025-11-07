@@ -52,7 +52,6 @@ class USBPower(object):
             required (bool): If True, raises RuntimeError when device cannot
                 be uniquely identified. If False, prints warnings.
         """
-        super().__init__()
         self._device = device
         self.usb_power_required = required
 
@@ -223,10 +222,11 @@ class USBPower(object):
 
         # Parse output to find the port
         for line in result.stdout.splitlines():
-            # Match lines like: "  Port 2: 0503 power"
-            m = re.match(rf"\s*Port\s+{self._usb_port_num}:\s+.*power", line)
+            print(line)
+            # Match lines like: "  Port 2: 0503"
+            m = re.match(rf"\s*Port\s+{self._usb_port_num}:\s+", line)
             if m:
                 return True
 
-        # If no line with "power" found for the port
+        # No line for given hub and port found
         return False

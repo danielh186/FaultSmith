@@ -13,14 +13,6 @@ class EMFI_Injector(ABC):
         voltage_range (int): asdf
     """
 
-    def __init__(self):
-        """Initialize the base injector.
-
-        Concrete subclasses may extend this to initialize hardware state,
-        open device handles, or configure default parameters.
-        """
-        super().__init__()
-
     @property
     @abstractmethod
     def voltage_range(self) -> tuple[int, int]:
