@@ -14,6 +14,8 @@ import timeout_decorator
 from chipshouter import ChipSHOUTER
 from tenacity import retry, stop_after_attempt, wait_fixed
 
+from faultsmith.drivers.power.usb_power import USBPower
+
 from ..devices.device_base import Device, handle_device_errors, requires_connection
 from ..drivers.fault_injectors.emfi import EMFI_Injector
 from ..drivers.misc import usb_utils
@@ -32,7 +34,7 @@ class ArmingTimeoutError(timeout_decorator.TimeoutError):
         super().__init__(message)
 
 
-class ChipShouter(Device, EMFI_Injector):
+class ChipShouter(EMFI_Injector, USBPower, Device):
     """Interface for controlling a ChipSHOUTER EMFI device.
 
     This class manages device discovery, serial connection, configuration,
@@ -69,6 +71,8 @@ class ChipShouter(Device, EMFI_Injector):
         """
         Device.__init__(self, self.__class__.__name__, tty_or_id)
         EMFI_Injector.__init__(self)
+        USBPower.__init__(self, tty_or_id)
+
         self._tty_or_id = tty_or_id
 
         # Resolve tty device
