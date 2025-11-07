@@ -142,9 +142,8 @@ def find_tty_by_id(serial_id: str) -> str:
         )
     elif len(matches) > 1:
         raise ValueError(
-            f"Multiple devices match serial ID '{serial_id}':\n"
-            + "\n".join(matches)
-            + "Please pass the tty device or exact serial id."
+            f"Multiple devices match serial ID '{serial_id}' ({', '.join(matches)})."
+            " Please pass the tty device or exact serial id!"
         )
 
     return matches[0]
