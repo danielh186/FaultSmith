@@ -44,14 +44,22 @@ def find_usb_port_by_dev_path(dev_path: str) -> tuple[str, str]:
     device_name = os.path.basename(device_dir)  # e.g. 1-1.2
     parts = device_name.split(".")
 
-    if len(parts) < 2:
+    if len(parts) > 1:
+        # Normal case (format: <hub>-<sub>.<port>)
+        #   number behind last "." is port, everything before is hub path
+        hub_port_num = parts[-1]
+        hub_path = ".".join(parts[:-1])
+
+    elif "-" in device_name:
+        # Shortest case (format: <hub>-<port>)
+        hub_path, hub_port_num = device_name.rsplit("-", 1)
+
+    else:
+        # Unsupported format
         raise ValueError(
             f"Unexpected device name format `{device_name}` "
-            "([device_path].[port] is required)"
+            "(expected <hub>-<port> or <hub>-<sub>.<port>)"
         )
-
-    hub_port_num = parts[-1]  # Number after last "." is port number
-    hub_path = ".".join(parts[:-1])  # Everything before last "." is hub_path
 
     return hub_path, hub_port_num
 
