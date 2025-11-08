@@ -52,7 +52,6 @@ class USBPower(object):
             required (bool): If True, raises RuntimeError when device cannot
                 be uniquely identified. If False, prints warnings.
         """
-        self._device = device
         self.usb_power_required = required
 
         # Find _usb_hub_path and _usb_port_num based on different descriptors
@@ -230,3 +229,9 @@ class USBPower(object):
 
         # No line for given hub and port found
         return False
+
+
+# TODO: maybe also add driver error wrapper
+# TODO: encapsulate in device errors and warnings in wrapper (redefine print or define new print_warning function)?
+# TODO: somehow allow passing a resetter device (usb_identifier / psu / switcher etc.)
+# TODO: Add power_cycle, power_on, power_off abstract methods to device class
