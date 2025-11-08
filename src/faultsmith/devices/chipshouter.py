@@ -241,6 +241,16 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
 
     @requires_connection
     @handle_device_errors
+    def is_armed(self) -> bool:
+        """Check if ChipSHOUTER is armed.
+
+        Returns:
+            bool: True if armed
+        """
+        return self.cs.armed
+
+    @requires_connection
+    @handle_device_errors
     @retry(wait=wait_fixed(5), stop=stop_after_attempt(3))
     def clear_faults(self):
         """Attempt to clear device faults.

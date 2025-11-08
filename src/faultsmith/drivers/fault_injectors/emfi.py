@@ -69,3 +69,12 @@ class EMFI_Injector(ABC):
             RuntimeError: If the hardware cannot be disarmed for some reason.
         """
         pass
+
+    @abstractmethod
+    def is_armed(self) -> bool:
+        """Check if the firing mechanism is armed.
+
+        Returns:
+            bool: True if armed
+        """
+        pass
