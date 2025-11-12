@@ -14,11 +14,10 @@ import timeout_decorator
 from chipshouter import ChipSHOUTER
 from tenacity import retry, stop_after_attempt, wait_fixed
 
-from faultsmith.drivers.power.usb_power import USBPower
-
 from ..devices.device_base import Device, handle_device_errors, requires_connection
 from ..drivers.fault_injectors.emfi import EMFI_Injector
 from ..drivers.misc import usb_utils
+from ..drivers.power.usb_power import USBPower
 
 
 class ArmingTimeoutError(timeout_decorator.TimeoutError):
