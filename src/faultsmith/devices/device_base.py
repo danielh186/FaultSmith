@@ -5,8 +5,11 @@ Subclasses should implement device-specific behavior for these abstract
 methods.
 """
 
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
 from functools import wraps
+from typing import Any, Callable, TypeVar
 
 
 class DeviceError(Exception):
@@ -32,7 +35,7 @@ class DeviceError(Exception):
 
     """
 
-    def __init__(self, device, original_exception: Exception):
+    def __init__(self, device: Device, original_exception: Exception) -> None:
         """Intializes a DeviceError.
 
         Args:
@@ -49,15 +52,25 @@ class DeviceError(Exception):
         self.original_exception = original_exception
 
 
-def handle_device_errors(func):
-    """Decorator to catch exceptions and wrap them in a DeviceError.
+T = TypeVar("T")  # return type of the decorated function
 
-    This ensures that all exceptions raised from device methods carry
-    metadata about the device for easier handling, debugging and logging.
+
+def handle_device_errors(func: Callable[..., T]) -> Callable[..., T]:
+    """Decorator to catch exceptions from device methods and wrap them in a DeviceError.
+
+    This ensures that all exceptions raised by the decorated method carry
+    metadata about the device instance (`self`) for easier debugging and logging.
+
+    Args:
+        func (Callable[..., T]): The method of a device class to wrap.
+
+    Returns:
+        Callable[..., T]: A wrapper function that behaves like the original, but raises
+        `DeviceError(self, original_exception)` if any exception occurs.
     """
 
     @wraps(func)
-    def wrapper(self, *args, **kwargs):
+    def wrapper(self: Device, *args: Any, **kwargs: Any) -> T:
         try:
             return func(self, *args, **kwargs)
         except Exception as e:
@@ -66,18 +79,25 @@ def handle_device_errors(func):
     return wrapper
 
 
-def requires_connection(method):
-    """Decorator to enforce that a device is connected before calling a method.
+def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
+    """Enforce that a device is connected before calling the decorated method.
 
-    If the device is not connected, raise DeviceError with a descriptive message.
+    Checks the `is_connected` attribute of `self`. If the device is not connected,
+    raises a `DeviceError` with a descriptive message.
+
+    Args:
+        method: The method of a device class to decorate.
+
+    Returns:
+        A wrapper that calls the original method if the device is connected,
+        otherwise raises `DeviceError`.
     """
 
     @wraps(method)
-    def wrapper(self, *args, **kwargs):
-        print(self.is_connected)
+    def wrapper(self: Device, *args: Any, **kwargs: Any) -> T:
         if not getattr(self, "is_connected", False):
             unconnected_exception = RuntimeError(
-                f"{self._name} is not connected. Call connect() first."
+                f"{getattr(self, '_name', 'Device')} is not connected. Call connect() first."
             )
             raise DeviceError(self, unconnected_exception) from unconnected_exception
         return method(self, *args, **kwargs)
@@ -93,7 +113,7 @@ class Device(ABC):
     methods.
     """
 
-    def __init__(self, name: str | None = None, id: str | int = ""):
+    def __init__(self, name: str | None = None, id: str | int = "") -> None:
         """Initialize the base Device.
 
         Args:
@@ -124,7 +144,7 @@ class Device(ABC):
         return self._id
 
     @abstractmethod
-    def connect(self):
+    def connect(self, *args: Any, **kwargs: Any) -> None:
         """Connect to the device.
 
         Establish a connection to the hardware, preparing it for operation.
@@ -133,7 +153,7 @@ class Device(ABC):
         pass
 
     @abstractmethod
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Disconnect from the device.
 
         Cleanly close any open connections or interfaces.
@@ -148,20 +168,23 @@ class Device(ABC):
         pass
 
     @abstractmethod
-    def reset(self):
+    def reset(self) -> None:
         """Reset the device to a known default state."""
         pass
 
+    # Optional methods that can be implemented by devices
+
     @handle_device_errors
-    def power_on(self):
+    def power_on(self) -> None:
         """Power the device on.
 
         Raises:
             NotImplementedError: If not implemented by device.
         """
+        raise NotImplementedError("Power on function is not implemented!")
 
     @handle_device_errors
-    def power_off(self):
+    def power_off(self) -> None:
         """Power the device off.
 
         Raises:
@@ -170,7 +193,7 @@ class Device(ABC):
         raise NotImplementedError("Power off function is not implemented!")
 
     @handle_device_errors
-    def power_cycle(self):
+    def power_cycle(self) -> None:
         """Power cycle the device.
 
         Raises:
