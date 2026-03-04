@@ -23,7 +23,9 @@ from ..drivers.power.usb_power import USBPower
 class ArmingTimeoutError(timeout_decorator.TimeoutError):
     """Raised when ChipShouter arming does not complete in time."""
 
-    def __init__(self, message="ChipShouter: Arming failed due to timeout!"):
+    def __init__(
+        self, message: str = "ChipShouter: Arming failed due to timeout!"
+    ) -> None:
         """ArmingTimeoutError init function.
 
         Args:
@@ -53,7 +55,7 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
     """
 
     @handle_device_errors
-    def __init__(self, tty_or_id="NewAE_ChipSHOUTER_Serial"):
+    def __init__(self, tty_or_id: str = "NewAE_ChipSHOUTER_Serial") -> None:
         """Initialize ChipShouter instance and resolve the serial port.
 
         The method inspects either a direct `/dev/tty*` path
@@ -84,12 +86,12 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
             try:
                 self._tty = usb_utils.find_tty_by_id(tty_or_id)
             except Exception as e:
-                raise FileNotFoundError(f"ChipShouter USB: {str(e)}")
+                raise FileNotFoundError(f"ChipShouter USB: {str(e)}") from e
 
         # Default configuration
         self._hwtrig_mode = True
         self._hwtrig_term = False
-        self._mute = True
+        self._mute = True  # TODO: make configurable
         self._min_voltage = 150
         self._max_voltage = 500
 
@@ -98,7 +100,7 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
     # ---------------------------------------------------------------------------- #
 
     @handle_device_errors
-    def connect(self):
+    def connect(self) -> None:
         """Connect to the ChipShouter device.
 
         Opens the serial interface, validates communication status,
@@ -116,7 +118,7 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         self.reset()  # Perform hardware reset
 
     @handle_device_errors
-    def disconnect(self):
+    def disconnect(self) -> None:
         """Disconnect from the ChipShouter device and disarm if necessary."""
         self.disarm()
         self.cs.disconnect()
@@ -128,9 +130,9 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         """bool: Whether the ChipShouter is currently connected."""
         return bool(getattr(self, "cs", None) and getattr(self.cs, "status", False))
 
-    @requires_connection
     @handle_device_errors
-    def reset(self):
+    @requires_connection
+    def reset(self) -> None:
         """Reset the device and restore default configuration.
 
         ChipShouter requires a cooldown period following reset. This method
@@ -159,10 +161,10 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         """int: Voltage setpoint for EMFI output (V)."""
         return self._voltage
 
-    @requires_connection
-    @handle_device_errors
     @voltage.setter
-    def voltage(self, value: int):
+    @handle_device_errors
+    @requires_connection
+    def voltage(self, value: int) -> None:
         """Set ChipShouter pulse voltage.
 
         Args:
@@ -188,10 +190,10 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         if self.cs.voltage != value:
             raise RuntimeError(f"Failed to set voltage to {value}!")
 
-    @requires_connection
     @handle_device_errors
+    @requires_connection
     @timeout_decorator.timeout(10, timeout_exception=ArmingTimeoutError)
-    def arm(self):
+    def arm(self) -> None:
         """Arm the device for EMFI output.
 
         Raises:
@@ -217,7 +219,7 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
             )
 
         # Wait till CS is armed
-        print("arming.", end="")
+        print("arming.", end="")  # TODO: proper logging instead of printing
         while self.cs.state != "armed":
             time.sleep(0.1)
             print(".", end="")
@@ -231,15 +233,15 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         if state != "armed":
             raise RuntimeError("Arming failed!")
 
-    @requires_connection
     @handle_device_errors
-    def disarm(self):
+    @requires_connection
+    def disarm(self) -> None:
         """Disarm the EMFI output."""
         self.cs.pulse = False
         self.cs.armed = False
 
-    @requires_connection
     @handle_device_errors
+    @requires_connection
     def is_armed(self) -> bool:
         """Check if ChipSHOUTER is armed.
 
@@ -248,10 +250,10 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         """
         return self.cs.armed
 
-    @requires_connection
     @handle_device_errors
+    @requires_connection
     @retry(wait=wait_fixed(5), stop=stop_after_attempt(3))
-    def clear_faults(self):
+    def clear_faults(self) -> None:
         """Attempt to clear device faults.
 
         Repeatedly attempts to clear over-temperature faults, waiting for the device
@@ -300,8 +302,8 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
 
     # Trigger polarity (hwtrig_mode)
     @property
-    @requires_connection
     @handle_device_errors
+    @requires_connection
     def hwtrig_mode(self) -> bool:
         """Hardware trigger polarity.
 
@@ -317,7 +319,7 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         return self.cs.hwtrig_mode
 
     @hwtrig_mode.setter
-    def hwtrig_mode(self, value):
+    def hwtrig_mode(self, value: bool) -> None:
         """Set hardware trigger polarity."""
         self._hwtrig_mode = value
 
@@ -325,8 +327,8 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
             raise RuntimeError(f"Failed to set hwtrig_mode to {value}!")
 
     @property
-    @requires_connection
     @handle_device_errors
+    @requires_connection
     def hwtrig_term(self) -> bool:
         """Hardware trigger termination.
 
@@ -345,7 +347,9 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
         return self.cs.hwtrig_term
 
     @hwtrig_term.setter
-    def hwtrig_term(self, value):
+    @handle_device_errors
+    @requires_connection
+    def hwtrig_term(self, value: bool) -> None:
         """Set hardware trigger termination."""
         self._hwtrig_term = value
 
@@ -355,9 +359,9 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
     # ---------------------------------------------------------------------------- #
     #                               Private Helpers                                #
     # ---------------------------------------------------------------------------- #
-    @requires_connection
     @handle_device_errors
-    def _temps_too_high(self, threshold=65):
+    @requires_connection
+    def _temps_too_high(self, threshold: int = 65) -> bool:
         """Check if any internal temperature is above threshold.
 
         Args:
@@ -375,9 +379,9 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
             ]
         )
 
-    @requires_connection
     @handle_device_errors
-    def _wait_for_safe(self, timeout=1):
+    @requires_connection
+    def _wait_for_safe(self, timeout: float = 1.0) -> bool:
         """Wait until the device reports trigger-safe, or timeout expires.
 
         Args:
