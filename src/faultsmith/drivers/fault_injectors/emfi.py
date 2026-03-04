@@ -31,7 +31,7 @@ class EMFI_Injector(ABC):
 
     @voltage.setter
     @abstractmethod
-    def voltage(self, value: int):
+    def voltage(self, value: int) -> None:
         """Set the output voltage of the injector.
 
         Args:
@@ -45,7 +45,7 @@ class EMFI_Injector(ABC):
         pass
 
     @abstractmethod
-    def arm(self):
+    def arm(self) -> None:
         """Prepare the injector to fire a pulse.
 
         This method should put the hardware in a ready state such that a
@@ -59,7 +59,7 @@ class EMFI_Injector(ABC):
         pass
 
     @abstractmethod
-    def disarm(self):
+    def disarm(self) -> None:
         """Disable the firing mechanism and put the injector into a safe state.
 
         This method should ensure the injector cannot fire until `arm()` is
