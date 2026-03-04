@@ -69,8 +69,8 @@ class ChipShouter(EMFI_Injector, USBPower, Device):
             FileNotFoundError: If the device cannot be located.
         """
         Device.__init__(self, self.__class__.__name__, tty_or_id)
-        EMFI_Injector.__init__(self)
         USBPower.__init__(self, tty_or_id)
+        EMFI_Injector.__init__(self)
 
         self._tty_or_id = tty_or_id
 
