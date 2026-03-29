@@ -52,8 +52,6 @@ select = [
 ]
 ignore = [
     "ANN401", # Disables the ban on explicit 'Any'
-    "ANN101", # Ignore missing type annotation for 'self'
-    "ANN102", # Ignore missing type annotation for 'cls'
 ]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.

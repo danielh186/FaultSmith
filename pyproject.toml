@@ -14,4 +14,5 @@ check-return-types = true
 check-arg-order = true
 check-default-values = true
 allow-init-docstring = true
+should-document-private-class-attributes=true
 # skip-checking-raises = true
