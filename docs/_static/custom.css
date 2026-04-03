@@ -1,0 +1,5 @@
+/* Prevent line breaks inside inline code literals */
+code.docutils.literal span.pre {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+}

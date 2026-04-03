@@ -10,6 +10,8 @@
 import os
 import sys
 import shutil
+from sphinx.application import Sphinx
+from typing import Any, Optional, TypeVar, get_type_hints, get_origin, get_args
 
 # -- Path setup --------------------------------------------------------------
 
@@ -54,6 +56,170 @@ try:
 except Exception as e:
     print("Running `sphinx-apidoc` failed!\n{}".format(e))
 
+
+# -- Custom Device & Driver Page Generation -------------------------------------------
+import inspect
+import importlib
+import pathlib
+import shutil
+import os
+
+src_root_dir = (pathlib.Path(__location__) / "../src/faultsmith").resolve()
+docs_root_dir = pathlib.Path(__location__).resolve()
+
+import ast
+
+def get_doc_title(file_path):
+    try:
+        tree = ast.parse(pathlib.Path(file_path).read_text())
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "__doc_title__":
+                        if isinstance(node.value, ast.Constant):
+                            return node.value.value
+                        elif hasattr(node.value, "s"):  # For legacy support (ast.Str)
+                            return node.value.s
+    except Exception:
+        pass
+    return None
+
+
+def generate_rsts(base_name):
+    # base_name might contain trailing slashes due to user edits, so strip it
+    base_name = base_name.strip("/")
+    src_base_dir = src_root_dir / base_name
+    docs_base_dir = docs_root_dir / base_name
+
+    if not src_base_dir.exists():
+        return
+
+    if docs_base_dir.exists():
+        shutil.rmtree(docs_base_dir)
+
+    for root, dirs, files in os.walk(src_base_dir):
+        # Filter out __pycache__, .egg-info, and 'abstract'
+        dirs[:] = [
+            d
+            for d in dirs
+            if not d.startswith("__")
+            and not d.endswith(".egg-info")
+            and d != "abstract"
+        ]
+
+        rel_path = pathlib.Path(root).relative_to(src_base_dir)
+        docs_target_dir = docs_base_dir / rel_path
+        docs_target_dir.mkdir(parents=True, exist_ok=True)
+
+        index_rst = docs_target_dir / "index.rst"
+        is_top_level = rel_path == pathlib.Path(".")
+
+        if is_top_level:
+            module_path_parts = ["faultsmith", base_name]
+            heading = base_name.capitalize()
+        else:
+            module_path_parts = ["faultsmith", base_name] + list(rel_path.parts)
+            # Try to get heading from __init__.py
+            init_file = pathlib.Path(root) / "__init__.py"
+            custom_title = get_doc_title(init_file) if init_file.exists() else None
+            heading = (
+                custom_title if custom_title else rel_path.name.replace("_", " ").title()
+            )
+
+        index_content = f"{heading}\n" + "=" * len(heading) + "\n\n"
+
+        pkg_full_path = ".".join(module_path_parts)
+        if "__init__.py" in files:
+            index_content += f".. automodule:: {pkg_full_path}\n"
+            index_content += "    :members:\n"
+            index_content += "    :undoc-members:\n"
+            index_content += "    :show-inheritance:\n\n"
+
+        index_content += ".. toctree::\n    :maxdepth: 3\n\n"
+
+        has_items = False
+
+        for d in sorted(dirs):
+            index_content += f"    {d}/index\n"
+            has_items = True
+
+        py_files = [
+            f for f in sorted(files) if f.endswith(".py") and not f.startswith("__")
+        ]
+        # Also filter out abstract.py just in case, though it's a directory usually
+        py_files = [f for f in py_files if f != "abstract.py"]
+
+        for f in py_files:
+            mod_name = f[:-3]
+            index_content += f"    {mod_name}\n"
+            has_items = True
+
+            rst_file = docs_target_dir / f"{mod_name}.rst"
+            mod_full_path = ".".join(module_path_parts + [mod_name])
+
+            # Try to get heading from module file
+            py_file = pathlib.Path(root) / f
+            custom_title = get_doc_title(py_file)
+            file_heading = (
+                custom_title if custom_title else mod_name.replace("_", " ").title()
+            )
+
+            rst_content = f"{file_heading}\n" + "=" * len(file_heading) + "\n\n"
+            rst_content += f".. automodule:: {mod_full_path}\n"
+            rst_content += "    :members:\n"
+            rst_content += "    :undoc-members:\n"
+            rst_content += "    :show-inheritance:\n"
+
+            rst_file.write_text(rst_content)
+
+        # Write index.rst except for the top level (to avoid the redundant navigation level)
+        if not is_top_level and (has_items or "__init__.py" in files):
+            index_rst.write_text(index_content)
+
+
+generate_rsts("devices")
+generate_rsts("drivers")
+print("Generated nested documentation for devices and drivers.", file=sys.stderr)
+
+
+def setup(app: Sphinx) -> None:
+    app.add_css_file('custom.css') # Ignored by RTD tempate
+    app.connect("autodoc-process-docstring", autodoc_process_docstring)
+
+
+# Custom css file
+html_css_files = [
+    "custom.css",
+]
+
+
+def autodoc_process_docstring(
+    app: Sphinx,
+    what: str,
+    name: str,
+    obj: Any,
+    options: dict[str, Any],
+    lines: list[str],
+) -> None:
+    """Processing hook for autodoc docstrings.
+
+    Performs the following postprocessing functions, allowing the docstrings in the code
+    to remain linter-compliant:
+
+    * Remove summary line from module (top of file docstrings)
+
+    """
+    # Remove summary line from module (top of file) docstring
+    if what == "module" and len(lines) > 1:
+        # Check if the second line is blank (standard D205 formatting)
+        # We remove the summary (lines[0]) and the blank line (lines[1])
+        if lines[1].strip() == "":
+            del lines[0:2]
+        else:
+            # Fallback if there is no blank line, just remove the first line
+            del lines[0:1]
+
+
 # -- General configuration ---------------------------------------------------
 
 # If your documentation needs a minimal Sphinx version, state it here.
@@ -75,16 +241,25 @@ extensions = [
 ]
 
 autodoc_default_options = {
-    'members': True,
-    'inherited-members': True,
-    'show-inheritance': True,
+    "members": True,
+    "inherited-members": True,
+    "show-inheritance": True,
+    "member-order": "bysource",  # do not order class members alphabetically
 }
+autodoc_typehints = "signature"  # signature | description | none
 
 # For classes include docstrings from class definition and __init__ method
 autoclass_content = "both"
 napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 napoleon_include_init_with_doc = False
+napoleon_use_rtype = (
+    True  # Tell Napoleon NOT to create a separate "Return type" section
+)
+
+# napoleon_use_ivar = True
+# Generates simple list of attributes instead of class attributes for
+# attributes section in class docstrings
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
@@ -165,14 +340,19 @@ todo_emit_warnings = True
 
 # The theme to use for HTML and HTML Help pages.  See the documentation for
 # a list of builtin themes.
-html_theme = "alabaster"
+# html_theme = "alabaster"
+html_theme = "sphinx_rtd_theme"
 
 # Theme options are theme-specific and customize the look and feel of a theme
 # further.  For a list of options available for each theme, see the
 # documentation.
+# html_theme_options = { # for alabaster not for readthedocs
+#     "sidebar_width": "300px",
+#     "page_width": "1200px"
+# }
 html_theme_options = {
-    "sidebar_width": "300px",
-    "page_width": "1200px"
+    "navigation_depth": 3,
+    "collapse_navigation": True,
 }
 
 # Add any paths that contain custom themes here, relative to this directory.
@@ -293,6 +473,8 @@ intersphinx_mapping = {
     "scipy": ("https://docs.scipy.org/doc/scipy/reference", None),
     "setuptools": ("https://setuptools.pypa.io/en/stable/", None),
     "pyscaffold": ("https://pyscaffold.org/en/stable", None),
+    "chipwhisperer": ("https://chipwhisperer.readthedocs.io/en/latest", None),
+    "chipshouter": ("https://chipshouter.readthedocs.io/en/latest", None),
 }
 
 print(f"loading configurations for {project} {version} ...", file=sys.stderr)

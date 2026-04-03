@@ -26,16 +26,47 @@ This is the documentation of **faultsmith**.
 Contents
 ========
 
+.. .. toctree::
+..     :maxdepth: 2
+
+..     Overview <readme>
+..     Contributions & Help <contributing>
+..     License <license>
+..     Authors <authors>
+..     Changelog <changelog>
+..     Module Reference <api/modules>
+
+
 .. toctree::
    :maxdepth: 2
 
    Overview <readme>
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Supported Devices
+   :glob:
+
+   devices/*
+   devices/*/index
+
+.. toctree::
+   :maxdepth: 3
+   :caption: Supported Drivers
+   :glob:
+
+   drivers/*
+   drivers/*/index
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Project Meta
+
    Contributions & Help <contributing>
    License <license>
    Authors <authors>
    Changelog <changelog>
    Module Reference <api/modules>
-
 
 Indices and tables
 ==================
