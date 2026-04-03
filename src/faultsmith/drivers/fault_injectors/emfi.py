@@ -12,37 +12,6 @@ class EMFI_Injector(ABC):
     arm and disarm the injector and to control the output voltage.
     """
 
-    @property
-    @abstractmethod
-    def voltage_range(self) -> tuple[float | int, float | int]:
-        """Minimum and maximum voltage the device can glitch at."""
-        pass
-
-    @property
-    @abstractmethod
-    def voltage(self) -> int | float:
-        """Get the configured output voltage of the injector.
-
-        Returns:
-            int | float: The voltage (V) the capacitors will charge to when arming.
-        """
-        pass
-
-    @voltage.setter
-    @abstractmethod
-    def voltage(self, value: int | float) -> None:
-        """Set the output voltage of the injector.
-
-        Args:
-            value (int | float): The target voltage to set on the injector. The unit
-                and valid range are hardware-specific and should be documented
-                by the concrete implementation.
-
-        Raises:
-            ValueError: If `value` is out of the valid range for the hardware.
-        """
-        pass
-
     @abstractmethod
     def arm(self) -> None:
         """Prepare the injector to fire a pulse.
@@ -69,12 +38,40 @@ class EMFI_Injector(ABC):
         """
         pass
 
+    @property
     @abstractmethod
     def is_armed(self) -> bool:
-        """Check if the firing mechanism is armed.
+        """True if firing mechanism is armed."""
+        pass
+
+    @property
+    @abstractmethod
+    def voltage_range(self) -> tuple[float | int, float | int]:
+        """Minimum and maximum voltage the device can glitch at."""
+        pass
+
+    @property
+    @abstractmethod
+    def voltage(self) -> int | float:
+        """Voltage setpoint for EMFI output.
 
         Returns:
-            bool: True if armed
+            int | float: The voltage (V) the capacitors will charge to when arming.
+        """
+        pass
+
+    @voltage.setter
+    @abstractmethod
+    def voltage(self, value: int | float) -> None:
+        """Set the output voltage of the injector.
+
+        Args:
+            value (int | float): The target voltage to set on the injector. The unit
+                and valid range are hardware-specific and should be documented
+                by the concrete implementation.
+
+        Raises:
+            ValueError: If `value` is out of the valid range for the hardware.
         """
         pass
 
@@ -88,6 +85,7 @@ class EMFI_Injector(ABC):
         Returns:
             int: The polarity of the pulses. 0 for positive, 1 for negative.
         """
+        # TODO: default to positive
         raise NotImplementedError(
             f"Pulse polarity is not supported by the {self.__class__.__name__} EMFI injector."
         )
