@@ -63,7 +63,7 @@ class LinuxTTY(SerialInterface):
         the wire. It returns immediately once the current hardware
         buffer is exhausted or the specified limit (num) is reached.
 
-        Note:
+        Notes:
             This method is NOT internally thread-safe!
             1. If 'use_rx_thread' is True: This method should NOT be called
                 manually. The background RX thread handles all hardware
@@ -87,7 +87,10 @@ class LinuxTTY(SerialInterface):
             return b""
 
         read_len = waiting if num is None else min(num, waiting)
-        return self.serial.read(read_len)
+
+        data = self.serial.read(read_len)
+        # print("READING: ", data)
+        return data
 
     @requires_connection
     def _hardware_write(self, data: bytes, timeout: float = 0) -> int:
