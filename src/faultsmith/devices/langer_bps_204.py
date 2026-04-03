@@ -834,9 +834,10 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
             raise RuntimeError(f"Error code at bps_set_trigger_mode: {error_code}")
 
         # Rearming is required when switching from BPS SYNC trigger modes to CONTIOUS
-        self.disarm()
-        time.sleep(0.1)
-        self.arm()
+        if self.is_armed:
+            self.disarm()  # if not disarmed, yellow "sync" status LED will not turn off
+            time.sleep(0.1)
+            self.arm()
 
 
 # Make BPS204TriggerMode include  continous and external rising
