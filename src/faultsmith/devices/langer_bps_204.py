@@ -875,8 +875,8 @@ class BPS204_PulseGenerator(PulseGenerator):
         :meta public:
         """
         return PulseGeneratorCapabilities(
-            min_pulse_width=10.0,  # TODO: actually depends on probe (this is for HH 500-15)
-            max_pulse_width=10.0,  # TODO: actually depends on probe (this is for HH 500-15)
+            min_pulse_width=10.0,  # valid for ICI-DP HH150/250/500/1000
+            max_pulse_width=10.0,  # valid for ICI-DP HH150/250/500/1000
             pulse_width_resolution=0.0,
             supports_individual_pulse_widths=False,
             max_num_pulses=2,
