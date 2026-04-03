@@ -10,6 +10,7 @@ Key Capabilities
 ----------------
 * **Double Pulse Injection**: Generates two consecutive pulses with extremely low
   temporal offset (min. 25 ns).
+* **Polarity Control**: Can generate both positive and negative pulses.
 * **High Resolution:** ICI-DP HH150-15 probe offers a very small 150 um probe tip for
   precise localized fault injection.
 * **External Sync:** Dedicated trigger inputs on both the BPS 204 and the
@@ -17,7 +18,7 @@ Key Capabilities
 
 Performance Stats
 -----------------
-* **Voltage:** 50 V to 1000 V.
+* **Voltage:** 50 - 1000 V.
 * **Probes:** ICI-DP HH150/250/500/1000 (150 um to 1000 um probe tips).
 * **Probe Pulse Length:** Constant, precise 10 ns.
 * **Minimum Trigger-Pulse Delay:** 35 ns (direct at probe) or 105 ns (BPS204 pulsegen).
@@ -26,12 +27,14 @@ Performance Stats
 * **Maximum Pulse Offset (Double-pulse):** 336 ns.
 """
 
+__doc_title__ = "Langer BPS 204"
+
 import ctypes
 import logging
 import os
 import time
 from enum import Enum
-from typing import Optional
+from typing import Optional, override
 
 from ..drivers.fault_injectors.emfi import EMFI_Injector
 from ..drivers.misc import usb_utils
@@ -107,7 +110,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     # ---------------------------------------------------------------------------- #
 
     def connect(self, serial: Optional[int] = None) -> None:
-        """Connect to BPS 204, retrieve metadata and issue hardware reset.
+        """Connect to BPS 204, retrieve metadata and issue hardware :meth:`reset`.
 
         Args:
             serial (Optional[int]): Serial number of the device to connect to.
@@ -222,9 +225,9 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         return self._get_hv_state() == 1
 
     @property
+    @override
     @requires_connection
     def voltage_range(self) -> tuple[float, float]:
-        """Minimum and maximum voltage the device can glitch at."""
         min_voltage = ctypes.c_float()
         max_voltage = ctypes.c_float()
 
@@ -265,15 +268,6 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     @voltage.setter
     @requires_connection
     def voltage(self, value: float) -> None:
-        """Set BPS204 pulse voltage and wait for HV stability.
-
-        Args:
-            value (float): Voltage in volts.
-
-        Raises:
-            ValueError: If value is outside valid range.
-            RuntimeError: If hardware fails to accept value.
-        """
         error_code = self.bps204_lib.bps_set_pulse_level(
             self._bps_serial, ctypes.c_float(value)
         )
@@ -289,12 +283,8 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @property
     @requires_connection
+    @override
     def pulse_polarity(self) -> int:
-        """Get the polarity of the pulses the injector will generate.
-
-        Returns:
-            int: The polarity of the pulses. 0 for positive, 1 for negative.
-        """
         polarity = ctypes.c_uint8()
         error_code = self.bps204_lib.bps_get_pulse_polarity(
             self._bps_serial, ctypes.byref(polarity)
@@ -306,11 +296,6 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     @pulse_polarity.setter
     @requires_connection
     def pulse_polarity(self, value: int) -> None:
-        """Set the polarity of the pulses the injector will generate.
-
-        Args:
-            value (int): The polarity of the pulses. 0 for positive, 1 for negative.
-        """
         error_code = self.bps204_lib.bps_set_pulse_polarity(
             self._bps_serial, ctypes.c_uint8(value)
         )

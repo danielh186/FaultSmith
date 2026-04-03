@@ -9,6 +9,8 @@ mathematically defined safe/unsafe regions, and integrated Z-hop safety for comp
 hardware movements.
 """
 
+__doc_title__ = "grblHAL Controller"
+
 import time
 from typing import Any, Optional
 

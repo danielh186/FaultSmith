@@ -30,7 +30,7 @@ class EMFI_Injector(ABC):
     def disarm(self) -> None:
         """Disable the firing mechanism and put the injector into a safe state.
 
-        This method should ensure the injector cannot fire until `arm()` is
+        This method should ensure the injector cannot fire until :meth:`arm` is
         called again.
 
         Raises:
@@ -53,26 +53,12 @@ class EMFI_Injector(ABC):
     @property
     @abstractmethod
     def voltage(self) -> int | float:
-        """Voltage setpoint for EMFI output.
-
-        Returns:
-            int | float: The voltage (V) the capacitors will charge to when arming.
-        """
+        """Voltage setpoint (V) for EMFI output."""
         pass
 
     @voltage.setter
     @abstractmethod
     def voltage(self, value: int | float) -> None:
-        """Set the output voltage of the injector.
-
-        Args:
-            value (int | float): The target voltage to set on the injector. The unit
-                and valid range are hardware-specific and should be documented
-                by the concrete implementation.
-
-        Raises:
-            ValueError: If `value` is out of the valid range for the hardware.
-        """
         pass
 
     # ---------------------------------------------------------------------------- #
@@ -80,23 +66,17 @@ class EMFI_Injector(ABC):
     # ---------------------------------------------------------------------------- #
     @property
     def pulse_polarity(self) -> int:
-        """Get the polarity of the pulses the injector will generate.
+        """Polarity of the pulses the injector will generate (Optional).
 
         Returns:
             int: The polarity of the pulses. 0 for positive, 1 for negative.
         """
-        # TODO: default to positive
         raise NotImplementedError(
             f"Pulse polarity is not supported by the {self.__class__.__name__} EMFI injector."
         )
 
     @pulse_polarity.setter
     def pulse_polarity(self, value: int) -> None:
-        """Set the polarity of the pulses the injector will generate.
-
-        Args:
-            value (int): The polarity of the pulses. 0 for positive, 1 for negative.
-        """
         raise NotImplementedError(
             f"Pulse polarity is not supported by the {self.__class__.__name__} EMFI injector."
         )

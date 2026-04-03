@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+__doc_title__ = "Device Base"
+
 from abc import ABC, abstractmethod
 from functools import wraps
 from typing import Any, Callable, TypeVar, cast
@@ -282,7 +284,7 @@ class Device(ABC):
     @property
     @abstractmethod
     def is_connected(self) -> bool:
-        """Return True if the device is currently connected."""
+        """True if device connected to device."""
         pass
 
 

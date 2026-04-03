@@ -7,6 +7,8 @@ It simplifies connection management by allowing devices to be addressed via dire
 system paths or unique USB serial identifiers.
 """
 
+__doc_title__ = "TTY Device"
+
 import os
 
 from ...drivers.misc import usb_utils
