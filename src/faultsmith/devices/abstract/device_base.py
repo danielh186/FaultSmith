@@ -194,15 +194,72 @@ class Device(ABC):
                     new_prop._is_guarded = True
                     setattr(cls, name, new_prop)
 
-    @property
-    def name(self) -> str:
-        """Return the device's human-readable name."""
-        return self._name
+    def _handle_error(self, error: Exception, func_name: str | None = None) -> Any:
+        """Handler function for errors raised by a device's methods.
 
-    @property
-    def id(self) -> str | int:
-        """Return the device's identifier (string or integer)."""
-        return self._id
+        This method is the heart of the automated error-handling system. It is
+        automatically invoked by the `@handle_device_errors` decorator whenever
+        a wrapped method or property raises an exception. It allows subclasses
+        to define specific recovery logic, silence non-critical errors, or
+        translate raw hardware errors into meaningful context.
+
+        The methods and property setters/getters of all classes that inherit
+        from the ``Device`` base class are automatically wrapped by the
+        ``handle_device_errors`` decorator.
+
+        This decorator will then call the device's ``handle_error`` method
+        (this method), if existant. The decorator interprets the outcome of
+        this method to decide the fate of the original function call:
+
+        1. **Suppression (Return Strategy):**
+        If this method returns a value (including `None`), the error is
+        considered 'Resolved'. The original function call is terminated
+        early, and the caller receives whatever value this handler returns.
+
+        2. **Escalation (Raise Strategy):**
+        If this method raises an exception (via a bare `raise` or by
+        raising a new error type), the decorator catches that exception
+        and wraps it in a `DeviceError`. This preserves the traceback
+        while adding device-specific metadata.
+
+
+        Args:
+            error (Exception): The original exception caught by the decorator.
+            func_name (str | None): The name of the method or property that
+                the error was caught from. Defaults to None.
+
+        Returns:
+            Any: A fallback value provided to the original caller if the
+                error is suppressed.
+
+        Raises:
+            Exception: The original error or a new translated error.
+                Will be wrapped in a ``DeviceError`` by the decorator.
+
+        Example::
+
+            def _handle_error(self, error, func_name):
+                msg = str(error).lower()
+
+                # 1. Recover and return a fallback
+                if "timeout" in msg and func_name == "is_connected":
+                    return False
+
+                # 2. Translate to a more descriptive error
+                if "timeout" in msg:
+                    # We use the captured func_name to provide high-level context
+                    raise ConnectionError(
+                        f"The {self.__class__.__name__} timed out during '{func_name}'."
+                        f"Check physical connections and power."
+                    ) from error
+
+                # 3. Fallback: Re-raise to ensure the error is reported
+                # as a DeviceError instead of being accidentally silenced.
+                raise
+        """
+        # ruff: noqa: DOC502
+        raise
+        return None
 
     @abstractmethod
     def connect(self, *args: Any, **kwargs: Any) -> None:
@@ -228,33 +285,38 @@ class Device(ABC):
         """Return True if the device is currently connected."""
         pass
 
+
+# ---------------------------------------------------------------------------- #
+#                               Capability Mixins                              #
+# ---------------------------------------------------------------------------- #
+class Resettable(ABC):
+    """Mixin for devices that support a hardware or software reset."""
+
     @abstractmethod
     def reset(self) -> None:
         """Reset the device to a known default state."""
         pass
 
-    # Optional methods that can be implemented by devices
 
+class Powerable(ABC):
+    """Mixin for devices with controllable power states."""
+
+    @abstractmethod
     def power_on(self) -> None:
-        """Power the device on.
+        """Power the device on."""
+        pass
 
-        Raises:
-            NotImplementedError: If not implemented by device.
-        """
-        raise NotImplementedError("Power on function is not implemented!")
-
+    @abstractmethod
     def power_off(self) -> None:
-        """Power the device off.
-
-        Raises:
-            NotImplementedError: If not implemented by device.
-        """
-        raise NotImplementedError("Power off function is not implemented!")
+        """Power the device off."""
+        pass
 
     def power_cycle(self) -> None:
-        """Power cycle the device.
+        """Power cycle the device (off then on)."""
+        self.power_off()
+        self.power_on()
 
-        Raises:
-            NotImplementedError: If not implemented by device.
-        """
-        raise NotImplementedError("Power cycle function is not implemented!")
+
+# Also see:
+#   - devices/abstract/tty_device.py   (Auto resolves tty on __init__)
+#   - drivers/power/usb_power.py       (Device Mixin that adds usb power switching)
