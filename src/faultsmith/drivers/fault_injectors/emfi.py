@@ -1,41 +1,40 @@
-"""Drivers for EM fault injection (EMFI)."""
+# Copyright (c) 2026 Daniel Hahn, All Rights Reserved
+
+"""Abstract base class for EM fault injection (EMFI) devices."""
 
 from abc import ABC, abstractmethod
 
 
 class EMFI_Injector(ABC):
-    """Abstract base class for EM fault injection hardware drivers.
+    """Abstract base class for EM fault injection devices.
 
     Concrete implementations should provide a hardware-specific interface to
     arm and disarm the injector and to control the output voltage.
-
-    Properties:
-        voltage_range (int): asdf
     """
 
     @property
     @abstractmethod
-    def voltage_range(self) -> tuple[int, int]:
+    def voltage_range(self) -> tuple[float | int, float | int]:
         """Minimum and maximum voltage the device can glitch at."""
         pass
 
     @property
     @abstractmethod
-    def voltage(self) -> int:
+    def voltage(self) -> int | float:
         """Get the configured output voltage of the injector.
 
         Returns:
-            int: The voltage (V) the capacitors will charge to when arming.
+            int | float: The voltage (V) the capacitors will charge to when arming.
         """
         pass
 
     @voltage.setter
     @abstractmethod
-    def voltage(self, value: int) -> None:
+    def voltage(self, value: int | float) -> None:
         """Set the output voltage of the injector.
 
         Args:
-            value (int): The target voltage to set on the injector. The unit
+            value (int | float): The target voltage to set on the injector. The unit
                 and valid range are hardware-specific and should be documented
                 by the concrete implementation.
 
@@ -78,3 +77,28 @@ class EMFI_Injector(ABC):
             bool: True if armed
         """
         pass
+
+    # ---------------------------------------------------------------------------- #
+    #                            Optional functionality                            #
+    # ---------------------------------------------------------------------------- #
+    @property
+    def pulse_polarity(self) -> int:
+        """Get the polarity of the pulses the injector will generate.
+
+        Returns:
+            int: The polarity of the pulses. 0 for positive, 1 for negative.
+        """
+        raise NotImplementedError(
+            f"Pulse polarity is not supported by the {self.__class__.__name__} EMFI injector."
+        )
+
+    @pulse_polarity.setter
+    def pulse_polarity(self, value: int) -> None:
+        """Set the polarity of the pulses the injector will generate.
+
+        Args:
+            value (int): The polarity of the pulses. 0 for positive, 1 for negative.
+        """
+        raise NotImplementedError(
+            f"Pulse polarity is not supported by the {self.__class__.__name__} EMFI injector."
+        )
