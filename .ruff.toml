@@ -51,7 +51,8 @@ select = [
     "CPY",            # Check for copyright headers in all files
 ]
 ignore = [
-    "ANN401", # Disables the ban on explicit 'Any'
+    "ANN401", # "Checks that function arguments are annotated with a more specific type than Any."
+    "DOC501", # "Checks for function docstrings that do not document all explicitly raised exceptions."
 ]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
