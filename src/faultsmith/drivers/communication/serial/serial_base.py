@@ -164,16 +164,22 @@ class SerialInterface(ABC):
             self.bytesize = bytesize
 
         valid_parity_settings = {"N", "E", "O", "M", "S"}
-        if parity not in valid_parity_settings:
-            raise ValueError(f"Parity must be one of {valid_parity_settings}")
+        if self.parity not in valid_parity_settings:
+            raise ValueError(
+                f"Parity must be one of {valid_parity_settings} but got {self.parity}"
+            )
 
         valid_stopbits_settings = {1, 1.5, 2}
-        if stopbits not in valid_stopbits_settings:
-            raise ValueError(f"Stopbits must be one of {valid_stopbits_settings}")
+        if self.stopbits not in valid_stopbits_settings:
+            raise ValueError(
+                f"Stopbits must be one of {valid_stopbits_settings} but got {self.stopbits}"
+            )
 
         valid_bytesize_settings = {5, 6, 7, 8}
-        if bytesize not in valid_bytesize_settings:
-            raise ValueError(f"Bytesize must be one of {valid_bytesize_settings}")
+        if self.bytesize not in valid_bytesize_settings:
+            raise ValueError(
+                f"Bytesize must be one of {valid_bytesize_settings} but got {self.bytesize}"
+            )
 
         self._hardware_connect()
 
@@ -435,13 +441,14 @@ class SerialInterface(ABC):
                 and hardware_pending > space_available
             ):
                 lost_bytes = hardware_pending - space_available
-                msg = f"Buffer overflow: {lost_bytes} bytes remaining in hardware cannot fit."
+                msg = f"Software queue full; {lost_bytes} bytes pending in hardware buffer."
 
                 if overflow_strategy == "error":
                     raise BufferError(msg)
 
                 # Default "block" behavior
-                logging.warning(msg)
+                #   (leave bytes in hardware buffer until queue has space)
+                logging.debug(msg)
 
             # 5. Commit to queue and return
             self._rx_queue.extend(data)
@@ -586,15 +593,19 @@ class SerialInterface(ABC):
     # ---------------------------------------------------------------------------- #
     def read_until(
         self,
-        sequence: BytesCompatible | list[BytesCompatible] | Callable[[bytes], bool],
+        sequence: (
+            BytesCompatible
+            | Callable[[bytes], bool]
+            | list[BytesCompatible | Callable[[bytes], bool]]
+        ),
         timeout: Optional[float] = None,
     ) -> bytes:
         """Read data until a specific sequence is encountered, or a predicate is met.
 
         Args:
-            sequence(BytesCompatible | list[BytesCompatible] | Callable[[bytes], bool]):
-                The byte sequence to read until, a list of sequences, or a callable
-                predicate that takes `bytes` and returns a boolean.
+            sequence (BytesCompatible | Callable[[bytes], bool] | list[BytesCompatible | Callable[[bytes], bool]]):
+                The byte sequence to read until, a callable predicate that
+                takes `bytes` and returns a boolean.
             timeout (Optional[float]): Hardware poll timeout in
                 milliseconds. If None, the default self.timeout is used.
                 If 0, read indefinetely until `num` bytes are received.
@@ -602,16 +613,15 @@ class SerialInterface(ABC):
 
         Returns:
             bytes: All data read up to and including the sequence.
-        """
-        is_predicate = callable(sequence)
-        targets = []
 
-        # Normalize input to a list of byte sequences if it is not a predicate
-        if not is_predicate:
-            if isinstance(sequence, (list, tuple)):
-                targets = [convert_to_bytes(s) for s in sequence]
-            else:
-                targets = [convert_to_bytes(sequence)]
+        Raises:
+            TimeoutError: If no sequence is found within the specified timeout.
+        """  # noqa: W505 (doc-line-too-long)
+        if not isinstance(sequence, (list, tuple)):
+            sequence = [sequence]
+
+        predicates = [seq for seq in sequence if callable(seq)]
+        byte_targets = [convert_to_bytes(seq) for seq in sequence if not callable(seq)]
 
         is_infinite = timeout == 0
         if timeout is None:
@@ -621,23 +631,22 @@ class SerialInterface(ABC):
 
         result = bytearray()
 
-        while time.perf_counter() < deadline:
+        while is_infinite or time.perf_counter() < deadline:
             time_left_ms = max(0.0, (deadline - time.perf_counter()) * 1000.0)
             byte_read = self.read_bytes(1, timeout=0 if is_infinite else time_left_ms)
 
             if byte_read:
                 result.extend(byte_read)
+                if any(pred(result) for pred in predicates):
+                    return bytes(result)
 
-                if is_predicate:
-                    # Evaluate the custom lambda against the current buffer
-                    if sequence(bytes(result)):
-                        break
-                else:
-                    # Check if the end of the accumulated buffer matches ANY target
-                    if any(result.endswith(seq) for seq in targets):
-                        break
+                if any(result.endswith(seq) for seq in byte_targets):
+                    return bytes(result)
 
-        return bytes(result)
+        raise TimeoutError(
+            f"read_until timed out before sequence was found. "
+            f"Read {len(result)} bytes: {bytes(result)!r}"
+        )
 
     def read_line(self, timeout: Optional[float] = None) -> bytes:
         r"""Read a line from the device.
@@ -649,19 +658,9 @@ class SerialInterface(ABC):
                 Defaults to None.
 
         Returns:
-            bytes: The line read from the device (not including the `\n`).
-
-        Raises:
-            TimeoutError: If no `\n` is received within the specified timeout.
+            bytes: The line read from the device (including `\r` and/or `\n`).
         """
-        ret = self.read_until(b"\n", timeout)
-        if ret.endswith(b"\n"):
-            return ret[:-1]
-        else:
-            raise TimeoutError(
-                f"read_line timed out because no newline was received."
-                f"Read {len(ret)} bytes: {ret}"
-            )
+        return self.read_until(b"\n", timeout)
 
     def write_line(self, line: str, newline: str = "\n") -> None:
         """Send a string with newline character at the end."""
@@ -699,7 +698,7 @@ class SerialInterface(ABC):
         the wire. It should return immediately once the current hardware
         buffer is exhausted or the specified limit (num) is reached.
 
-        Note:
+        Notes:
             It is recommended to monitor `_hardware_in_waiting` and issue a buffer
             overrun warning if `_hardware_in_waiting == hardware_rx_buffer_size`
             if hardware or system driver do not offer RX buffer overrun detection.

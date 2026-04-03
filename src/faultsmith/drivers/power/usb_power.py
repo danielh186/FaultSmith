@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
-"""Provides `USBPower` class to control USB hub port power via `uhubctl`.
+"""Driver to control USB port power via ``uhubctl``.
 
 Features:
     - Automatically identifies a USB device from multiple formats:
@@ -21,34 +21,33 @@ import subprocess
 from ..misc.usb_utils import (
     find_tty_by_id,
     find_usb_port_by_busdev,
-    find_usb_port_by_dev_path,
+    find_usb_port_by_devfs_path,
     find_usb_port_by_tty,
 )
 
 
-class USBPower:
-    """Provides methods to control USB power for a single device/port.
-
-    The class attempts to resolve the device identifier (string or dict) to
-    a hub path and port number. It then verifies if `uhubctl` is available
-    and whether the port supports power switching.
-
-    Attributes:
-        _device (str|dict): Original device identifier provided by the user.
-        _usb_hub_path (str): Path to the USB hub controlling the port.
-        _usb_port_num (str): Port number on the hub controlling the device.
-        _usb_power_required (bool): If True, raise exceptions on errors.
-        usb_power_available (bool): True if uhubctl can control the port.
-    """
-
+class USBPower:  # noqa: D101 (undocumented-public-class)
+    #: Original device identifier provided by the user.
     _device: str | dict
+
+    #: Path to the USB hub controlling the port.
     _usb_hub_path: str
+
+    #: Port number on the hub controlling the device.
     _usb_port_num: str
+
+    #: If True, raise exceptions on errors.
     _usb_power_required: bool
+
+    #: True if uhubctl can control the port.
     usb_power_available: bool
 
     def __init__(self, device: str | dict, required: bool = False) -> None:
-        """Initialize USBPower for a given device.
+        """Provides methods to control USB power for a single device/port.
+
+        Attempts to resolve the device identifier (string or dict) to a hub path and
+        port number. Then verify if ``uhubctl`` command line utility is available and
+        whether the port supports power switching
 
         Args:
             device (str|dict): Device identifier. Can be:
@@ -83,8 +82,8 @@ class USBPower:
             elif isinstance(device, str):
                 # Devfs path
                 if device.startswith("/dev/tty"):
-                    self._usb_hub_path, self._usb_port_num = find_usb_port_by_dev_path(
-                        device
+                    self._usb_hub_path, self._usb_port_num = (
+                        find_usb_port_by_devfs_path(device)
                     )
                 # TTY device
                 elif device.startswith("tty"):
