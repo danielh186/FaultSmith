@@ -2,6 +2,7 @@
 
 """Linux TTY Serial implementation bridging pySerial with the SerialInterface API."""
 
+import time
 from typing import Any, Optional
 
 import serial
@@ -25,7 +26,7 @@ class LinuxTTY(SerialInterface):
         self.serial: Optional[serial.Serial] = None
 
     # ---------------------------------------------------------------------------- #
-    #                            HARDWARE IMPLEMENTATION                           #
+    #                      Serial_Base Hardware Implementation                     #
     # ---------------------------------------------------------------------------- #
     def _hardware_connect(self) -> None:
         """Open the physical hardware port and initialize the low-level driver."""
@@ -132,3 +133,27 @@ class LinuxTTY(SerialInterface):
         """Purge all data from the hardware TX buffer."""
         assert self.serial is not None  # also enforced by @requires_connection
         self.serial.reset_output_buffer()
+
+    # ---------------------------------------------------------------------------- #
+    #                            Driver Specific Methods                           #
+    # ---------------------------------------------------------------------------- #
+    @requires_connection
+    def reset_dtr(self, flush_input: bool = True) -> None:
+        """Reset via the DTR line.
+
+        This method toggles the DTR line which can be used on some devices to perform
+        a hardware reset.
+
+        Args:
+            flush_input (bool): Whether to flush the input buffer after the reset.
+                Defaults to True.
+        """
+        assert self.serial is not None  # also enforced by @requires_connection
+
+        self.serial.dtr = True
+        time.sleep(0.1)
+        self.serial.dtr = False
+
+        if flush_input:
+            with self._rx_lock:
+                self.flush_input()
