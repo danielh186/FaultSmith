@@ -108,7 +108,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     @property
     @override
     def is_connected(self) -> bool:
-        return bool(getattr(self, "cs", None) and getattr(self._cs, "status", False))
+        return bool(getattr(self, "_cs", None) and getattr(self._cs, "status", False))
 
     @requires_connection
     def reset(self) -> None:
