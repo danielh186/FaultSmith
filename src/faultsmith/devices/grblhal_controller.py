@@ -206,7 +206,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         time.sleep(0.5)
         self.ser.flush_input()
 
-        # self.reset()
+        self.reset()
 
     def wait_until_idle(self, timeout: float = 10.0) -> None:
         """Block until the controller reports 'Idle' state or timeout is reached.
@@ -290,6 +290,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         return parsed_status
 
     def get_mpos(self, timeout: float = 2.0) -> list[float]:
+
         """Get the current machine position.
 
         Args:
@@ -299,6 +300,9 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         Returns:
             list[float]: Current machine position [X, Y, Z]
         """
+        # TODO:  should probably add wait_until_idle here since this uses get_status (realtime command)
+        # If get_mpos is executed rigth after non-blocking move, this will create problems!!!
+        self.wait_until_idle()
         status = self.get_status(timeout=timeout)
         if not isinstance(status.mpos, list) or len(status.mpos) != 3:
             raise RuntimeError(f"Machine position `{status.mpos}` is invalid.")
@@ -772,6 +776,10 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
                         z_hop_safe=False,
                         blocking=False,  # Queue up the whole sequence instantly
                     )
+
+            # Wait for the final motion sequence to complete
+            if blocking:
+                self.wait_until_idle()
             return
 
         commands: list[str] = []
@@ -980,6 +988,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
             # X=0 Y=0 Z=0 in WCS 1 (G54)".
             controller.set_mpos([0.0, 0.0, 0.0], coordinate_system=1)
         """
+        self.wait_until_idle()
         if coordinate_system is None:
             coordinate_system = self.active_coordinate_system
 
