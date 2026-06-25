@@ -1,6 +1,7 @@
 from abc import ABC
 from dataclasses import dataclass
 from typing import Optional
+from collections.abc import Sequence # TODO fix other functions to allow coordinates as sequence instead of only list
 
 
 @dataclass
@@ -40,6 +41,7 @@ class XYZ_Stage(ABC):
     #     # TODO definition of must-support states
     #     pass
 
+    # TODO: implement blocking and non-blocking moves
     # @abstractmethod
     # def move(
     #     self,
@@ -70,7 +72,7 @@ class XYZ_Stage(ABC):
     #                                 SAFETY                                       #
     # ---------------------------------------------------------------------------- #
 
-    def add_unsafe_zone(self, min_bound: list[float], max_bound: list[float]) -> None:
+    def add_unsafe_zone(self, min_bound: Sequence[float], max_bound: Sequence[float]) -> None:
         """Add a cuboid region where the CNC is not allowed to go.
 
         This prevents collisions with physical objects. If a movement command
@@ -84,9 +86,9 @@ class XYZ_Stage(ABC):
                 is raised, earlier sub-moves may have already been executed!
 
         Args:
-            min_bound (list[float]): The [X, Y, Z] minimum coordinates of the box.
+            min_bound (Sequence[float]): The [X, Y, Z] minimum coordinates of the box.
                 Must be specified in absolute machine coordinates (MPos).
-            max_bound (list[float]): The [X, Y, Z] maximum coordinates of the box.
+            max_bound (Sequence[float]): The [X, Y, Z] maximum coordinates of the box.
                 Must be specified in absolute machine coordinates (MPos).
 
         Raises:
@@ -98,7 +100,7 @@ class XYZ_Stage(ABC):
         max_b = [max(a, b) for a, b in zip(min_bound, max_bound)]
         self.unsafe_zones.append((min_b, max_b))
 
-    def add_safe_zone(self, min_bound: list[float], max_bound: list[float]) -> None:
+    def add_safe_zone(self, min_bound: Sequence[float], max_bound: Sequence[float]) -> None:
         """Add a cuboid region that explicitly overrides unsafe zones.
 
         This designates an area where the CNC is allowed to go, even if it
@@ -106,9 +108,9 @@ class XYZ_Stage(ABC):
         avoidance geometries can be constructed by combining multiple zones.
 
         Args:
-            min_bound (list[float]): The [X, Y, Z] minimum coordinates of the safe box.
+            min_bound (Sequence[float]): The [X, Y, Z] minimum coordinates of the safe box.
                 Must be specified in absolute machine coordinates (MPos).
-            max_bound (list[float]): The [X, Y, Z] maximum coordinates of the safe box.
+            max_bound (Sequence[float]): The [X, Y, Z] maximum coordinates of the safe box.
                 Must be specified in absolute machine coordinates (MPos).
 
         Raises:
