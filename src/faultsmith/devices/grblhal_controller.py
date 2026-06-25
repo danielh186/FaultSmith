@@ -38,7 +38,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         supported_number_of_wcs=9,
         supports_wcs_rotation=False,
         # TODO: get from grblhal config
-        max_travel=(194, 344, 64),  # TODO: Z axis is negative (0 to -64)
+        max_travel=(194, 344, -64),  # TODO: Z axis is negative (0 to -64)
         max_accel=(0, 0, 0),
         default_accel=(0, 0, 0),
         max_feedrate=(0, 0, 0),
@@ -141,6 +141,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
     # ---------------------------------------------------------------------------- #
     #                                  Connection                                  #
     # ---------------------------------------------------------------------------- #
+    # TODO: generalize to mixin -> xyz_stage.py
 
     def disconnect(self) -> None:
         """Close the serial connection to the GRBL controller."""
