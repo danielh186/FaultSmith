@@ -189,7 +189,7 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
         if shutil.which("uhubctl") is None:
             logging.warning(
                 "'uhubctl' is not installed. Please install it:\n"
-                "    sudo apt isntall uhubctl"
+                "    sudo apt install uhubctl"
             )
             return False
 
