@@ -1,7 +1,9 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
 """Linux TTY Serial implementation bridging pySerial with the SerialInterface API."""
+# TODO: Allow user to specify an error handler that is triggered when tty disconnects
 
+import sys
 import time
 from typing import Any, Optional
 
@@ -30,15 +32,36 @@ class LinuxTTY(SerialInterface):
     # ---------------------------------------------------------------------------- #
     def _hardware_connect(self) -> None:
         """Open the physical hardware port and initialize the low-level driver."""
-        self.serial = serial.Serial(
-            port=self.port,
-            baudrate=self.baudrate,
-            bytesize=self.bytesize,
-            parity=self.parity,
-            stopbits=self.stopbits,
-            timeout=self.read_timeout,
-            write_timeout=self.write_timeout,
-        )
+        try:
+            self.serial = serial.Serial(
+                port=self.port,
+                baudrate=self.baudrate,
+                bytesize=self.bytesize,
+                parity=self.parity,
+                stopbits=self.stopbits,
+                timeout=self.read_timeout,
+                write_timeout=self.write_timeout,
+            )
+        except (PermissionError, serial.SerialException) as e:
+            if isinstance(e, PermissionError) or "Permission" in str(e):
+                error_msg = f"""
+[ERROR] Permission denied when trying to access port {self.port}.
+
+To fix this on Linux, you need to grant your user access to serial ports:
+
+  Option 1 (Recommended): Add your user to the 'dialout' group
+      Run the following command in your terminal:
+      sudo usermod -a -G dialout $USER
+      * Note: You must log out and log back in (or reboot) for this to take effect.
+
+  Option 2: Create a udev rule for the specific device
+      Create a new file like /etc/udev/rules.d/99-serial.rules and add:
+      SUBSYSTEM=="tty", ATTRS{{idVendor}}=="XXXX", ATTRS{{idProduct}}=="YYYY", MODE="0666"
+      Then reload the rules: sudo udevadm control --reload-rules && sudo udevadm trigger
+"""
+                print(error_msg, file=sys.stderr)
+            # Re-raise the exception so the calling code handles the failure
+            raise
 
     def _hardware_disconnect(self) -> None:
         """Close the hardware port and release driver resources."""
