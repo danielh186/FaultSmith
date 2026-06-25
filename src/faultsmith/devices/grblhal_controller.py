@@ -647,6 +647,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         absolute: bool = True,
         axis_sequence: Optional[list[str]] = None,
         z_hop_safe: bool = True,
+        blocking: bool = True,
     ) -> None:
         """Execute a coordinated move.
 
@@ -663,6 +664,8 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
                 e.g.: ["xy", "z"]. ``z_hop_safe`` is prioritized over ``axis_sequence``.
             z_hop_safe (bool): If True, moves Z to safe height before X/Y.
                 Defaults to True.
+            blocking (bool): If True, blocks Python execution until the physical
+                motion is complete. Defaults to True.
 
         Notes:
             - If current coordinate system is machine (0), G53 is prepended.
@@ -738,11 +741,11 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
                     [None, None, min_safe_z_height], absolute=True, coordinate_system=0
                 )
                 self.send_gcode(f"G53 G0 G90 Z{min_safe_z_height:.4f}")
+                self.wait_until_idle()  # Wait until z_hop height is reached
 
             elif min_safe_z_height is not None:
                 current_z = self.get_mpos()[2]
 
-                # if abs(current_z - min_safe_z_height) > 0.01:
                 if current_z < min_safe_z_height:
                     raise RuntimeError(
                         f"Unsafe to move X/Y: Z is at {current_z:.4f}, but min_safe_z_height is {min_safe_z_height:.4f}"
@@ -766,6 +769,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
                         absolute=absolute,
                         axis_sequence=["xyz"],
                         z_hop_safe=False,
+                        blocking=False,  # Queue up the whole sequence instantly
                     )
             return
 
@@ -794,6 +798,10 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
 
         command_string = " ".join(commands)
         self.send_gcode(command_string)
+
+        # Wait for the final motion sequence to complete
+        if blocking:
+            self.wait_until_idle()
 
     # ---------------------------------------------------------------------------- #
     #                              COORDINATE SYSTEMS                              #
