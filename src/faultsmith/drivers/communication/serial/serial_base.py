@@ -299,7 +299,7 @@ class SerialInterface(ABC):
     @requires_connection
     def write(
         self,
-        data: bytes | bytearray | str,
+        data: bytes | bytearray | str,  # TODO: change to BytesCompatible type
         wait: bool = True,
         timeout: Optional[float] = None,
     ) -> int:

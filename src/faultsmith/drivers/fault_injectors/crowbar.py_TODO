@@ -1,0 +1,44 @@
+# Copyright (c) 2026 Daniel Hahn, All Rights Reserved
+
+"""Abstract base class for crowbar fault injection devices."""
+
+from abc import ABC, abstractmethod
+from ..signal_generation.pulse_generator import PulseGenerator
+
+
+class Crowbar(ABC):
+    """Abstract base class for crowbar fault injection devices.
+
+    A crowbar injector (e.g. based on MOSFET or Transistor) shorts a target's
+    supply rail to ground for a short duration.
+
+    The crowbar functionality is implemented through an associated PulseGenerator
+    that controls the timing (delay, duration) of the short circuit.
+    """
+
+    def __init__(self, pulse_generator: PulseGenerator) -> None:
+        self._pulse_generator = pulse_generator
+
+    @property
+    def pulse_generator(self) -> PulseGenerator:
+        """The pulse generator controlling the crowbar switch."""
+        return self._pulse_generator
+
+    @abstractmethod
+    def arm(self) -> None:
+        """Prepare the crowbar injector to fire.
+
+        Usually delegates to the internal pulse generator.
+        """
+        pass
+
+    @abstractmethod
+    def disarm(self) -> None:
+        """Disable the crowbar injector."""
+        pass
+
+    @property
+    @abstractmethod
+    def is_armed(self) -> bool:
+        """True if the injector is armed."""
+        pass

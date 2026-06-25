@@ -33,15 +33,16 @@ import ctypes
 import logging
 import os
 import time
-from enum import Enum
+from dataclasses import dataclass
 from typing import Optional, override
+
+from faultsmith.drivers.signal_generation import trigger_modes
 
 from ..drivers.fault_injectors.emfi import EMFI_Injector
 from ..drivers.misc import usb_utils
-from ..drivers.pulse_generator import (
+from ..drivers.signal_generation.pulse_generator import (
     PulseGenerator,
     PulseGeneratorCapabilities,
-    PulseTriggerMode,
 )
 from .abstract.device_base import Device, requires_connection
 
@@ -188,7 +189,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         if error_code != 0:
             raise RuntimeError(f"Error code at bps_set_reset: {error_code}")
 
-        self._set_trigger_mode(1)  # Set to BPS single trigger mode by default
+        self.pulsegen.trigger_mode = trigger_modes.EdgeTrigger(slope="rising")
 
     # ---------------------------------------------------------------------------- #
     #                          EMFI_Injector Base Methods                          #
@@ -825,18 +826,6 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
             self.arm()
 
 
-# Make BPS204TriggerMode include  continous and external rising
-class BPS204TriggerMode(Enum):
-    """Trigger modes for the BPS204."""
-
-    CONTINUOUS = PulseTriggerMode.CONTINUOUS
-    BPS_SINGLE_TRIGGER = PulseTriggerMode.EXTERNAL_RISING
-    BPS_DOUBLE_TRIGGER = "external_multi_rising"
-    PROBE_TRIGGER_SINGLE_CABLE = "probe_trigger_single_cable"
-    PROBE_TRIGGER_DUAL_CABLE = "probe_trigger_dual_cable"
-
-
-# class BPS204_PulseGenerator(PulseGenerator[BPS204TriggerMode]):
 class BPS204_PulseGenerator(PulseGenerator):
     """Control BPS204 Pulse Generator via standardized PulseGenerator interface."""
 
@@ -850,8 +839,6 @@ class BPS204_PulseGenerator(PulseGenerator):
         self.delta_trigger_delay_maximum = (
             self.bps204._get_delta_trigger_delay_maximum()
         )
-        self.min_pulse_frequency = self.bps204._get_pulse_frequency_minimum()
-        self.max_pulse_frequency = self.bps204._get_pulse_frequency_maximum()
 
     @property
     def _capabilities(self) -> PulseGeneratorCapabilities:
@@ -871,11 +858,13 @@ class BPS204_PulseGenerator(PulseGenerator):
             min_trigger_delay=105.0,
             max_trigger_delay=448.0,
             trigger_delay_resolution=0.7,  # approximately 0.7 nanoseconds per step
-            supported_trigger_modes=list(BPS204TriggerMode),
-            min_trigger_level=3.3,
-            max_trigger_level=5.0,  # max 5V tolerant
-            min_pulse_frequency=self.min_pulse_frequency,
-            max_pulse_frequency=self.max_pulse_frequency,
+            supported_trigger_modes=[
+                trigger_modes.Continuous,
+                trigger_modes.EdgeTrigger,
+                BPSDoubleTrigger,
+                ProbeTriggerSingle,
+                ProbeTriggerDual,
+            ],
         )
 
     def arm(self) -> None:
@@ -903,9 +892,6 @@ class BPS204_PulseGenerator(PulseGenerator):
     def _get_pulse_width(self) -> float:
         return 10.0  # From probe datasheet (valid for ICI-DP HH150/250/500/1000)
 
-    def _get_trigger_level(self) -> float:
-        return 3.3  # Not explicitly specified (only "5V tolerant")
-
     # ---------------------------------------------------------------------------- #
     #                                Trigger delay                                 #
     # ---------------------------------------------------------------------------- #
@@ -923,30 +909,86 @@ class BPS204_PulseGenerator(PulseGenerator):
     # ---------------------------------------------------------------------------- #
     #                                Trigger mode                                  #
     # ---------------------------------------------------------------------------- #
-    def _get_trigger_mode(self) -> BPS204TriggerMode:
+    # BPS204 is able to generate pulses periodically without an external trigger
+    # while in "free running mode". Otherwise, a pulse is only generated after
+    # an external trigger event.
+
+    @PulseGenerator.trigger_mode.getter
+    def trigger_mode(self) -> trigger_modes.TriggerMode:
+        """Trigger mode for the BPS 204.
+
+        The following trigger modes are supported:
+
+            * :class:`~.Continuous`: Free-running mode (requires ``frequency`` property).
+            * :class:`~.EdgeTrigger`: (only ``slope="rising"``). BPS SYNC input.
+
+              A single rising edge on the BPS SYNC line can trigger one or two
+              EM pulses. The offset from the rising edge to the first EM pulse
+              is defined by :meth:`~.trigger_delay`. The offset between the two
+              EM pulses is defined by :meth:`~.pulse_distance`.
+            * :class:`~.BPSDoubleTrigger`: Only required for double pulse glitching.
+
+              The BPS204 will not auto-generate double pulses. Instead for double
+              pulse mode, two rising edges on the BPS SYNC line are expected.
+              The two EM pulses are then offset by :meth:`~.trigger_delay` to the
+              respective rising edges on the SYNC line.
+              The ``pulse_distance`` parameter is ignored in this mode.
+            * :class:`~.ProbeTriggerSingle`: Probe trigger input (single cable).
+
+              EM pulses are triggered directly from the ICI-DP probe.
+              The BPS 204 pulse generator is not used. Therefore, ``pulse_width``,
+              ``pulse_distance``, ``trigger_delay``, and ``frequency`` are ignored.
+              EM pulses are emitted at a fixed delay of 105 ns after the trigger
+              rising edge on the SYNC 1 line of the ICI-DP probe.
+            * :class:`~.ProbeTriggerDual`: Probe trigger input (dual cable).
+
+              Similar to probe trigger single cable, but the in double pulse mode,
+              the trigger for the first pulse is expected on the SYNC 1 line
+              and the trigger for the second pulse is expected on the SYNC 2 line.
+        """
+        return super().trigger_mode
+
+    def _get_trigger_mode(self) -> trigger_modes.TriggerMode:
         val = self.bps204._get_trigger_mode()
         if val == 0:
-            return BPS204TriggerMode.CONTINUOUS
+            return trigger_modes.Continuous(
+                frequency=self.bps204._get_pulse_frequency()
+            )
         elif val == 1:
-            return BPS204TriggerMode.BPS_SINGLE_TRIGGER
+            return trigger_modes.EdgeTrigger(
+                slope="rising", level=self.bps204._get_trigger_level()
+            )
         elif val == 2:
-            return BPS204TriggerMode.BPS_DOUBLE_TRIGGER
+            return BPSDoubleTrigger()
         elif val == 3:
-            return BPS204TriggerMode.PROBE_TRIGGER_SINGLE_CABLE
+            return ProbeTriggerSingle()
         elif val == 4:
-            return BPS204TriggerMode.PROBE_TRIGGER_DUAL_CABLE
+            return ProbeTriggerDual()
         else:
             raise RuntimeError(f"BPS204 is in unknown trigger mode {val}")
 
-    def _set_trigger_mode(self, value: Enum) -> None:
-        if value == BPS204TriggerMode.CONTINUOUS:
+    def _set_trigger_mode(self, value: trigger_modes.TriggerMode) -> None:
+        trig_type = type(value)
+
+        if trig_type is trigger_modes.Continuous:
+            if isinstance(value, trigger_modes.Continuous):
+                if (
+                    value.frequency < self.bps204._get_pulse_frequency_minimum()
+                    or value.frequency > self.bps204._get_pulse_frequency_maximum()
+                ):
+                    raise ValueError(
+                        f"Frequency {value.frequency} is outside the supported range of "
+                        f"{self.bps204._get_pulse_frequency_minimum()} to "
+                        f"{self.bps204._get_pulse_frequency_maximum()}"
+                    )
+                self.bps204._set_pulse_frequency(value.frequency)
             self.bps204._set_trigger_mode(0)
-        elif value == BPS204TriggerMode.BPS_SINGLE_TRIGGER:
+        elif trig_type is trigger_modes.EdgeTrigger:
             self.bps204._set_trigger_mode(1)
-        elif value == BPS204TriggerMode.BPS_DOUBLE_TRIGGER:
+        elif trig_type is BPSDoubleTrigger:
             if self.num_pulses == 1:
                 logging.warning(
-                    "BPS204 is in single pulse mode, BPS_DOUBLE_TRIGGER mode will be equivalent to BPS_SINGLE_TRIGGER."
+                    "BPS204 is in single pulse mode, BPS_DOUBLE_TRIGGER mode will be equivalent to normal RisingEdge triggger. "
                     "Set num_pulses to 2 to enable double pulses."
                 )
             logging.warning(
@@ -954,13 +996,13 @@ class BPS204_PulseGenerator(PulseGenerator):
                 "The `pulsegen.pulse_distance` parameter is ignored in this mode."
             )
             self.bps204._set_trigger_mode(2)
-        elif value == BPS204TriggerMode.PROBE_TRIGGER_SINGLE_CABLE:
+        elif trig_type is ProbeTriggerSingle:
             logging.warning(
                 "Setting BPS204 to probe trigger single cable mode means that the EM pulses are directly triggered on the probe."
                 "The BPS204 pulse generator is not used in this mode."
             )
             self.bps204._set_trigger_mode(3)
-        elif value == BPS204TriggerMode.PROBE_TRIGGER_DUAL_CABLE:
+        elif trig_type is ProbeTriggerDual:
             logging.warning(
                 "Setting BPS204 to probe trigger dual cable mode means that the EM pulses are directly triggered on the probe."
                 "The BPS204 pulse generator is not used in this mode."
@@ -1015,3 +1057,18 @@ class BPS204_PulseGenerator(PulseGenerator):
 
     def _set_pulse_frequency(self, value: float) -> None:
         self.bps204._set_pulse_frequency(value)
+
+
+@dataclass()
+class BPSDoubleTrigger(trigger_modes.TriggerMode):
+    """Two rising edges on the BPS SYNC line are required to trigger two EM pulses."""
+
+
+@dataclass()
+class ProbeTriggerSingle(trigger_modes.TriggerMode):
+    """Trigger the EM pulses directly on the probe using a single cable."""
+
+
+@dataclass()
+class ProbeTriggerDual(trigger_modes.TriggerMode):
+    """Trigger the EM pulses directly on the probe using a dual cable setup."""

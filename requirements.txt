@@ -2,18 +2,12 @@
 tenacity
 timeout_decorator
 chipshouter
+chipwhisperer
 
 # -------------------------------- Development ------------------------------- #
-tox
-pre_commit
-ruff
-# legacy: flake8 plugins
-    # flake8-docstrings
-    # flake8-isort
-    # flake8-print
-    # flake8-quotes
-    # flake8-string-format
-
+ruff              # Linter and Formatter
+tox               # Test automation
+pre_commit        # Git hook management for automated commit checking
 
 # ----------------------------- ChipShouter bugs ----------------------------- #
-six
+six # not properly required by chipwhisperer

@@ -43,6 +43,8 @@ build/*
 dist/*
 sdist/*
 docs/api/*
+docs/drivers/*
+docs/devices/*
 docs/_rst/*
 docs/_build/*
 cover/*
@@ -52,3 +54,6 @@ MANIFEST
 .venv*/
 .conda*/
 .python-version
+
+
+gitignore-dir/*

@@ -328,7 +328,8 @@ def parse_parameters(lines: list[str]) -> GRBLParameters:
             # Format: 'x,y,z:flag' (grblHAL extension)
             coords_part, _, flag_part = value_str.rpartition(":")
             params.HOME = [float(v) for v in coords_part.split(",")]
-            params.home_valid = flag_part.strip() == "1"
+            # Bit mask indicating homed axis (7 = 0b111 -> X,Y,Z homed)
+            params.home_valid = flag_part.strip() == "7"
 
         elif key == "TLO":
             # Format: 'x,y,z' string in grblHAL, or scalar in classic GRBL

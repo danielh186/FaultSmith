@@ -4,21 +4,11 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from enum import Enum
+from typing import Union
 
-
-class PulseTriggerMode(Enum):
-    """Supported trigger modes for pulse generators."""
-
-    CONTINUOUS = "continuous"
-    SOFTWARE = "software"
-    EXTERNAL_RISING = "external_rising"
-    EXTERNAL_FALLING = "external_falling"
-    EXTERNAL_HIGH = "external_high"
-    EXTERNAL_LOW = "external_low"
-
-
-# TriggerModeEnum = TypeVar("TriggerModeEnum", bound=Enum)
+from .trigger_modes import (
+    TriggerMode,
+)
 
 
 @dataclass
@@ -43,24 +33,10 @@ class PulseGeneratorCapabilities:
     trigger_delay_resolution: float = 0.0
 
     # Trigger Mode capabilities
-    supported_trigger_modes: list[Enum] = field(
-        default_factory=lambda: [
-            PulseTriggerMode.CONTINUOUS,
-            PulseTriggerMode.SOFTWARE,
-            PulseTriggerMode.EXTERNAL_RISING,
-            PulseTriggerMode.EXTERNAL_FALLING,
-            PulseTriggerMode.EXTERNAL_HIGH,
-            PulseTriggerMode.EXTERNAL_LOW,
-        ]
+    # supported_trigger_modes: list[Union[type[TriggerMode], TriggerMode]] = [] # TODO: why not like this?
+    supported_trigger_modes: list[Union[type[TriggerMode], TriggerMode]] = field(
+        default_factory=list
     )
-
-    # Trigger Voltage Level capabilities
-    min_trigger_level: float = 0.0
-    max_trigger_level: float = 0.0
-
-    # Free running mode capabilities
-    min_pulse_frequency: float = 0.0  # (always from first to first pulse)
-    max_pulse_frequency: float = 0.0
 
 
 class PulseGenerator(ABC):
@@ -156,26 +132,6 @@ class PulseGenerator(ABC):
         self._set_pulse_distance(value)
 
     @property
-    def pulse_frequency(self) -> float:
-        """Trigger frequency in continuous / free-running mode.
-
-        Returns:
-            float: Pulse frequency in Hz.
-        """
-        return self._get_pulse_frequency()
-
-    @pulse_frequency.setter
-    def pulse_frequency(self, value: float) -> None:
-        if (
-            value < self._capabilities.min_pulse_frequency
-            or value > self._capabilities.max_pulse_frequency
-        ):
-            raise ValueError(
-                f"Pulse frequency {value} is out of bounds [{self._capabilities.min_pulse_frequency}, {self._capabilities.max_pulse_frequency}]."
-            )
-        self._set_pulse_frequency(value)
-
-    @property
     def trigger_delay(self) -> float:
         """Trigger delay in nanoseconds.
 
@@ -197,44 +153,43 @@ class PulseGenerator(ABC):
         self._set_trigger_delay(value)
 
     @property
-    def trigger_mode(self) -> Enum:
+    def trigger_mode(self) -> TriggerMode:
         """Trigger mode (out of _capabilities.supported_trigger_modes).
 
         Returns:
-            Enum: The active trigger mode.
+            TriggerMode: The active trigger mode.
         """
-        return self._get_trigger_mode()
+        tm = self._get_trigger_mode()
+
+        # Attach callback so updates to the trigger mode object are reflected in the hardware
+        if tm:
+            tm._on_change = lambda updated_tm: self._set_trigger_mode(updated_tm)
+        return tm
 
     @trigger_mode.setter
-    def trigger_mode(self, value: Enum) -> None:
-        if value not in self._capabilities.supported_trigger_modes:
-            supported = [m.name for m in self._capabilities.supported_trigger_modes]
-            raise ValueError(
-                f"Trigger mode {value.name} is not supported. Supported modes: {supported}"
+    def trigger_mode(self, value: TriggerMode) -> None:
+        if isinstance(value, type):
+            raise TypeError(
+                f"PulseGenerator.trigger_mode requires a TriggerMode INSTANCE (e.g., {value.__name__}(...)), "
+                "not the class itself."
             )
+
+        # Validation: check if the kind of trigger (its type) is supported
+        supported_types = self._capabilities.supported_trigger_modes
+        if type(value) not in supported_types:
+            supported_names = [
+                m.__name__ if isinstance(m, type) else type(m).__name__
+                for m in supported_types
+            ]
+            raise ValueError(
+                f"Trigger mode {type(value).__name__} is not supported by this hardware. "
+                f"Supported types: {supported_names}"
+            )
+
+        # Attach callback to allow live updates (e.g., pulsegen.trigger_mode.frequency = 200)
+        value._on_change = lambda updated_tm: self._set_trigger_mode(updated_tm)
 
         self._set_trigger_mode(value)
-
-    @property
-    def trigger_level(self) -> float:
-        """Trigger sensitiviy level.
-
-        Returns:
-            float: Voltage or logical Level at which a trigger is evaluated.
-        """
-        return self._get_trigger_level()
-
-    @trigger_level.setter
-    def trigger_level(self, value: float) -> None:
-        if (
-            value < self._capabilities.min_trigger_level
-            or value > self._capabilities.max_trigger_level
-        ):
-            raise ValueError(
-                f"Trigger level {value} is out of bounds [{self._capabilities.min_trigger_level}, {self._capabilities.max_trigger_level}]."
-            )
-
-        self._set_trigger_level(value)
 
     # ---------------------------------------------------------------------------- #
     #                   Hardware specific implementation methods                   #
@@ -274,10 +229,10 @@ class PulseGenerator(ABC):
 
     # Trigger
     @abstractmethod
-    def _get_trigger_mode(self) -> Enum:
+    def _get_trigger_mode(self) -> TriggerMode:
         pass
 
-    def _set_trigger_mode(self, value: Enum) -> None:
+    def _set_trigger_mode(self, value: TriggerMode) -> None:
         raise NotImplementedError(
             "This device does not support setting the trigger mode."
         )
@@ -289,15 +244,6 @@ class PulseGenerator(ABC):
     def _set_trigger_delay(self, value: float) -> None:
         raise NotImplementedError(
             "This device does not support setting the trigger delay."
-        )
-
-    @abstractmethod
-    def _get_trigger_level(self) -> float:
-        pass
-
-    def _set_trigger_level(self, value: float) -> None:
-        raise NotImplementedError(
-            "This device does not support setting the trigger level."
         )
 
     # Multiple pulse generation
@@ -323,15 +269,4 @@ class PulseGenerator(ABC):
     def _set_pulse_distance(self, value: float | list[float]) -> None:
         raise NotImplementedError(
             "This device does not support setting the pulse distance."
-        )
-
-    # Free running pulse frequency
-    def _get_pulse_frequency(self) -> float:
-        raise NotImplementedError(
-            "This device does not support getting the pulse frequency."
-        )
-
-    def _set_pulse_frequency(self, value: float) -> None:
-        raise NotImplementedError(
-            "This device does not support setting the pulse frequency."
         )

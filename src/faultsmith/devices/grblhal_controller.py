@@ -26,10 +26,11 @@ from ..drivers.positioning.grbl_parsers import (
 )
 from ..drivers.positioning.xyz_stage import XYZ_CAPABILITIES, XYZ_CONFIG, XYZ_Stage
 from ..drivers.power.usb_power import USBPower
+from .abstract.device_base import Resettable, requires_connection
 from .abstract.tty_device import TTYDevice
 
 
-class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
+class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
     """Interface for controlling a GRBLHAL-based CNC controller."""
 
     capabilities = XYZ_CAPABILITIES(
@@ -37,17 +38,18 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
         supported_number_of_wcs=9,
         supports_wcs_rotation=False,
         # TODO: get from grblhal config
-        max_travel=(194, 344, 199),  # TODO (Z)
+        max_travel=(194, 344, 64),  # TODO: Z axis is negative (0 to -64)
         max_accel=(0, 0, 0),
         default_accel=(0, 0, 0),
         max_feedrate=(0, 0, 0),
     )
 
     configuration = XYZ_CONFIG(
-        feedrate=6000.0,
-        rapid_feedrate=6000.0,
+        feedrate=6000.0,  # TODO
+        rapid_feedrate=6000.0,  # TODO
         # min_safe_z_height=capabilities.max_travel[2],
         min_safe_z_height=None,
+        # TODO: use as defaults for move command!
         move_absolute=True,
         move_rapid=False,
         move_z_hop_safe=True,
@@ -129,7 +131,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
                 raise
         """
         # ruff: noqa: DOC502
-        # TODO: implement error handlin
+        # TODO: implement error handling
         # - machine not homed
         # - move out of machine bounds
         # - ...
@@ -149,48 +151,21 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
         """Check if the GRBL controller is connected."""
         return self.ser.is_connected
 
-    # TODO
-    # def reset(self) -> None:
-    #     """Soft reset GRBL controller (0x18 command). (NOT IMPLEMENTED YET).
+    @requires_connection  # TODO
+    def reset(self) -> None:
+        """Reset GRBL controller (0x18 command and initialize WCOs).
 
-    #     Halt all motion, clear the planner buffer, and re-initialize the system state.
-    #     """
-    #     # self.send_realtime(b"\x18")
-    #     raise NotImplementedError()  # TODO: implement
-
-    def connect(self) -> None:
-        r"""Connect to the GRBL controller and perform initialization.
-
-        In addition to opening the serial connection, this method:
-        - Connects to TTY interface
-        - Sends wake-up sequence (\\r\\n\\r\\n)
-        - Flushes any startup messages
-        - **Resets all Work Coordinate Offsets (WCOs) to zero**
-        - **Sets the active coordinate system to 1 (G54)**
+        Halt all motion, clear the planner buffer, and re-initialize the system state.
+        Reset all WCOs to 0 and switch to WCO 1.
         """
-        self.ser.connect()
+        self.send_realtime(b"\x18")
 
-        time.sleep(2)  # GRBL boot
-        self.ser.write(b"\r\n\r\n")  # Wake up
-        time.sleep(0.5)
-        self.ser.flush_input()
-
-        # TODO: Factory reset all EEPROM parameters
+        # TODO: Factory reset all EEPROM parameters (optional)
         # self.send_gcode("$RST=*")
         # time.sleep(1.0) # Allow controller time to write to EEPROM and re-initialize
         # self.ser.flush_input() # Clear out the startup messages from the reset reboot
 
-        # TODO: validate configuration (units etc.)
-
-        startup_state = self.get_state()
-        print(f"startup_state: {startup_state}")
-        # if startup_state != "Idle":  # TODO
-        # print("GRBL controller is not in Idle state. Sending reset command.")
-        # self.send_realtime(b"\x18")
-        # time.sleep(0.5)
-        # self.ser.flush_input()
-
-        # Zero out all WCOs to ensure same state on startup
+        # Zero out all WCOs and switch to WCO 1 to ensure same state on startup
         for i in range(1, self.capabilities.supported_number_of_wcs + 1):
             self.set_wco([0.0, 0.0, 0.0], coordinate_system=i)
 
@@ -202,6 +177,35 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
         self._switch_coordinate_system(1)
         if self._get_active_coordinate_system() != 1:
             raise RuntimeError("Failed to switch to work coordinate system 1.")
+
+    def unlock_alarm(self) -> None:
+        try:
+            self.send_realtime(b"\x18")
+            self.send_gcode("$X")
+            self.wait_until_idle()
+        except:
+            raise RuntimeError(
+                "Failed to unlock alarm. "
+                "The controller may be in an unsafe state."
+                "Power cycling the machine may be required to clear the alarm."
+            )
+
+    def connect(self) -> None:
+        r"""Connect to the GRBL controller and perform initialization.
+
+        In addition to opening the serial connection, this method:
+        - Connects to TTY interface
+        - Sends wake-up sequence (\\r\\n\\r\\n)
+        - Flushes any startup messages
+        """
+        self.ser.connect()
+
+        time.sleep(2)  # GRBL boot
+        self.ser.write(b"\r\n\r\n")  # Wake up
+        time.sleep(0.5)
+        self.ser.flush_input()
+
+        # self.reset()
 
     def wait_until_idle(self, timeout: float = 10.0) -> None:
         """Block until the controller reports 'Idle' state or timeout is reached.
@@ -457,14 +461,24 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
             if line is None:
                 time.sleep(0.01)
                 continue
-
             if line == "ok":
                 return lines
+
+            lines.append(line)
 
             if line.startswith("error:"):
                 raise RuntimeError(f"GRBL rejected command '{command}' with `{line}`")
 
-            lines.append(line)
+            if line.startswith("ALARM"):
+                if "ALARM:2" in line:
+                    raise RuntimeError(
+                        "G-Code motion target exceeds machine travel. "
+                        "Machine position safely retained. "
+                        "Alarm state may be unlocked with `unlock_alarm()`"
+                    )
+
+                # Fallback for other types of ALARM signals
+                raise RuntimeError(f"GRBL command '{command}' triggered alarm `{line}`")
 
         raise TimeoutError(f"Timeout waiting for response to command: {command}.")
 
@@ -597,7 +611,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
     #                                MOTION CONTROL                                #
     # ---------------------------------------------------------------------------- #
 
-    def home(self, axes: Optional[str] = None, timeout: float = 20.0) -> None:
+    def home(self, axes: Optional[str] = None, timeout: float = 30.0) -> None:
         """Execute homing cycle with a global timeout for the entire process."""
         start_time = time.perf_counter()
 
@@ -657,12 +671,18 @@ class GRBLHAL_CONTROLLER(TTYDevice, USBPower, XYZ_Stage):
                 by axis_sequence and z_hop_safe. If a safety error is raised, earlier
                 sub-moves may have already been executed by the machine!
         """
+        # Validate that machine is homed
+        if not self.is_homed():
+            raise RuntimeError("All 3 axis need to be homed before performing a move.")
+
         # Validate position
         if len(position) != 3:
             raise ValueError("position must be of length 3. Use None to skip an axis.")
         for i, pos in enumerate(position):
-            if pos is not None and not isinstance(pos, float):
-                raise ValueError(f"position[{i}] must be of type float or None.")
+            if pos is not None and not isinstance(pos, (int, float)):
+                raise ValueError(f"position[{i}] must be of type int, float or None.")
+            if isinstance(pos, int):
+                position[i] = float(pos)
 
         # Validate axis_sequence
         if axis_sequence is None:
