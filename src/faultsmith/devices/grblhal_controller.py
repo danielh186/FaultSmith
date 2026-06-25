@@ -923,7 +923,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
 
         The relationship between positions is::
 
-            WPos = MPos - WCO
+            WPos = MPos - WCO  #TODO is this correct or is it #WCO ??
 
         so setting the WCO changes how the controller reports work-position
         without altering physical machine position.
