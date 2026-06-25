@@ -3,6 +3,7 @@ tenacity
 timeout_decorator
 chipshouter
 chipwhisperer
+sqlalchemy
 
 # -------------------------------- Development ------------------------------- #
 ruff              # Linter and Formatter
