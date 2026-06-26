@@ -147,6 +147,18 @@ class ControllerWorker(threading.Thread):
                     self.controller.set_mpos(pos, coordinate_system=wcs_idx)
                 self.status_queue.put({"event": "task_done", "task_type": "set_mpos"})
 
+            elif task_type == "set_wco":
+                offset, wcs_idx = args
+                if self.controller:
+                    self.controller.set_wco(offset, coordinate_system=wcs_idx)
+                self.status_queue.put({"event": "task_done", "task_type": "set_wco"})
+
+            elif task_type == "set_wco":
+                offset, wcs_idx = args
+                if self.controller:
+                    self.controller.set_wco(offset, coordinate_system=wcs_idx)
+                self.status_queue.put({"event": "task_done", "task_type": "set_wco"})
+
             elif task_type == "send_gcode":
                 cmd, wait_ok = args
                 if self.controller:
@@ -786,8 +798,10 @@ class CNCControllerGUI(tk.Tk):
         right_card = ttk.Frame(col2, style="Card.TFrame")
         right_card.grid(row=0, column=0, sticky="nsew")
         right_card.columnconfigure(0, weight=1)
-        right_card.rowconfigure((0, 1, 2, 3, 4), weight=0)
-        right_card.rowconfigure(5, weight=1)
+        right_card.rowconfigure((0, 1, 2, 3, 4, 5, 6, 7), weight=0)
+        right_card.rowconfigure(8, weight=1)
+        right_card.rowconfigure((0, 1, 2, 3, 4, 5, 6, 7), weight=0)
+        right_card.rowconfigure(8, weight=1)
 
         # Homing section
         ttk.Label(right_card, text="HOMING ACTIONS", style="CardTitle.TLabel").grid(
@@ -885,9 +899,118 @@ class CNCControllerGUI(tk.Tk):
         self.wcs_combo.grid(row=1, column=0, sticky="ew", padx=5, pady=5)
         self.wcs_combo.bind("<<ComboboxSelected>>", self.on_wcs_change)
 
+        # WCO Offsets section
+        ttk.Label(right_card, text="WCS OFFSETS (WCO)", style="CardTitle.TLabel").grid(
+            row=5, column=0, sticky="w", padx=15, pady=(15, 5)
+        )
+
+        wco_pane = tk.Frame(right_card, bg=BG_CARD)
+        wco_pane.grid(row=6, column=0, sticky="ew", padx=15, pady=(0, 10))
+        wco_pane.columnconfigure(0, weight=1)
+        wco_pane.columnconfigure(1, weight=2)
+        wco_pane.columnconfigure(2, weight=2)
+        wco_pane.columnconfigure(3, weight=1)
+
+        tk.Label(
+            wco_pane,
+            text="Axis",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=("Helvetica", 9, "bold"),
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            wco_pane,
+            text="Current",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=("Helvetica", 9, "bold"),
+        ).grid(row=0, column=1, sticky="w", padx=5)
+        tk.Label(
+            wco_pane,
+            text="New WCO Offset",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=("Helvetica", 9, "bold"),
+        ).grid(row=0, column=2, sticky="w")
+
+        # Row X WCO
+        tk.Label(wco_pane, text="X Axis", bg=BG_CARD, fg=TEXT_PRIMARY).grid(
+            row=1, column=0, sticky="w"
+        )
+        self.lbl_wco_val_x = tk.Label(
+            wco_pane,
+            text="0.000",
+            bg=BG_CARD,
+            fg=COLOR_ACCENT,
+            font=("Liberation Mono", 10, "bold"),
+        )
+        self.lbl_wco_val_x.grid(row=1, column=1, sticky="w", padx=5)
+        self.ent_wco_x = tk.Entry(wco_pane, **input_style, width=8)
+        self.ent_wco_x.insert(0, "0.0")
+        self.ent_wco_x.grid(row=1, column=2, sticky="ew", padx=5, ipady=2)
+        self.btn_wco_x = tk.Button(
+            wco_pane,
+            text="Set X",
+            **home_btn_style,
+            command=lambda: self.set_wco_offset("X"),
+        )
+        self.btn_wco_x.grid(row=1, column=3, sticky="ew", padx=2, pady=2, ipady=2)
+
+        # Row Y WCO
+        tk.Label(wco_pane, text="Y Axis", bg=BG_CARD, fg=TEXT_PRIMARY).grid(
+            row=2, column=0, sticky="w"
+        )
+        self.lbl_wco_val_y = tk.Label(
+            wco_pane,
+            text="0.000",
+            bg=BG_CARD,
+            fg=COLOR_ACCENT,
+            font=("Liberation Mono", 10, "bold"),
+        )
+        self.lbl_wco_val_y.grid(row=2, column=1, sticky="w", padx=5)
+        self.ent_wco_y = tk.Entry(wco_pane, **input_style, width=8)
+        self.ent_wco_y.insert(0, "0.0")
+        self.ent_wco_y.grid(row=2, column=2, sticky="ew", padx=5, ipady=2)
+        self.btn_wco_y = tk.Button(
+            wco_pane,
+            text="Set Y",
+            **home_btn_style,
+            command=lambda: self.set_wco_offset("Y"),
+        )
+        self.btn_wco_y.grid(row=2, column=3, sticky="ew", padx=2, pady=2, ipady=2)
+
+        # Row Z WCO
+        tk.Label(wco_pane, text="Z Axis", bg=BG_CARD, fg=TEXT_PRIMARY).grid(
+            row=3, column=0, sticky="w"
+        )
+        self.lbl_wco_val_z = tk.Label(
+            wco_pane,
+            text="0.000",
+            bg=BG_CARD,
+            fg=COLOR_ACCENT,
+            font=("Liberation Mono", 10, "bold"),
+        )
+        self.lbl_wco_val_z.grid(row=3, column=1, sticky="w", padx=5)
+        self.ent_wco_z = tk.Entry(wco_pane, **input_style, width=8)
+        self.ent_wco_z.insert(0, "0.0")
+        self.ent_wco_z.grid(row=3, column=2, sticky="ew", padx=5, ipady=2)
+        self.btn_wco_z = tk.Button(
+            wco_pane,
+            text="Set Z",
+            **home_btn_style,
+            command=lambda: self.set_wco_offset("Z"),
+        )
+        self.btn_wco_z.grid(row=3, column=3, sticky="ew", padx=2, pady=2, ipady=2)
+
+        # Touch-off section title
+        ttk.Label(
+            right_card, text="WORK COORDINATE TOUCH-OFF", style="CardTitle.TLabel"
+        ).grid(row=7, column=0, sticky="w", padx=15, pady=(15, 5))
+
         # Zero / Set coordinates
         zero_pane = tk.Frame(right_card, bg=BG_CARD)
-        zero_pane.grid(row=5, column=0, sticky="nsew", padx=15, pady=15)
+        zero_pane.grid(row=8, column=0, sticky="nsew", padx=15, pady=(0, 15))
+        zero_pane.grid(row=8, column=0, sticky="nsew", padx=15, pady=(0, 15))
         zero_pane.columnconfigure(0, weight=1)
         zero_pane.columnconfigure(1, weight=2)
         zero_pane.columnconfigure(2, weight=1)
@@ -1230,6 +1353,60 @@ class CNCControllerGUI(tk.Tk):
                 "Input Error", "Please enter a valid number for the offset."
             )
 
+    def set_wco_offset(self, axis: str) -> None:
+        """Set a custom work coordinate offset (WCO) directly for a specific axis."""
+        try:
+            entry = {"X": self.ent_wco_x, "Y": self.ent_wco_y, "Z": self.ent_wco_z}[
+                axis
+            ]
+            value_str = entry.get().strip()
+            if not value_str:
+                return
+
+            desired_val = float(value_str)
+            self.log(
+                f"Setting WCO offset for {axis} axis to {desired_val:.3f} mm in WCS {self.active_wcs}",
+                "cmd",
+            )
+
+            offset = [None, None, None]
+            axis_idx = {"X": 0, "Y": 1, "Z": 2}[axis]
+            offset[axis_idx] = desired_val
+
+            # dispatch to worker to set WCO offset
+            self.cmd_queue.put(("set_wco", (offset, self.active_wcs)))
+        except ValueError:
+            messagebox.showerror(
+                "Input Error", "Please enter a valid number for the offset."
+            )
+
+    def set_wco_offset(self, axis: str) -> None:
+        """Set a custom work coordinate offset (WCO) directly for a specific axis."""
+        try:
+            entry = {"X": self.ent_wco_x, "Y": self.ent_wco_y, "Z": self.ent_wco_z}[
+                axis
+            ]
+            value_str = entry.get().strip()
+            if not value_str:
+                return
+
+            desired_val = float(value_str)
+            self.log(
+                f"Setting WCO offset for {axis} axis to {desired_val:.3f} mm in WCS {self.active_wcs}",
+                "cmd",
+            )
+
+            offset = [None, None, None]
+            axis_idx = {"X": 0, "Y": 1, "Z": 2}[axis]
+            offset[axis_idx] = desired_val
+
+            # dispatch to worker to set WCO offset
+            self.cmd_queue.put(("set_wco", (offset, self.active_wcs)))
+        except ValueError:
+            messagebox.showerror(
+                "Input Error", "Please enter a valid number for the offset."
+            )
+
     def zero_all(self) -> None:
         """Touch off all axes to zero in the active coordinate system."""
         self.log(f"Zeroing all axes in active WCS {self.active_wcs}", "cmd")
@@ -1340,6 +1517,12 @@ class CNCControllerGUI(tk.Tk):
             self.lbl_conn_status.configure(text="● OFFLINE", fg=COLOR_DANGER)
             self.btn_connect.configure(text="Connect", bg=COLOR_ACCENT)
             self.lbl_state_val.configure(text="OFFLINE", fg=TEXT_MUTED)
+            self.lbl_wco_val_x.configure(text="0.000")
+            self.lbl_wco_val_y.configure(text="0.000")
+            self.lbl_wco_val_z.configure(text="0.000")
+            self.lbl_wco_val_x.configure(text="0.000")
+            self.lbl_wco_val_y.configure(text="0.000")
+            self.lbl_wco_val_z.configure(text="0.000")
             self.log("Disconnected from controller.", "info")
             self._update_busy_indicator()
             self._update_ui_state()
@@ -1372,6 +1555,16 @@ class CNCControllerGUI(tk.Tk):
             self.lbl_mpos_x.configure(text=f"{self.mpos[0]:.3f}")
             self.lbl_mpos_y.configure(text=f"{self.mpos[1]:.3f}")
             self.lbl_mpos_z.configure(text=f"{self.mpos[2]:.3f}")
+
+            # Update WCO sidebar readouts
+            self.lbl_wco_val_x.configure(text=f"{self.wco[0]:.3f}")
+            self.lbl_wco_val_y.configure(text=f"{self.wco[1]:.3f}")
+            self.lbl_wco_val_z.configure(text=f"{self.wco[2]:.3f}")
+
+            # Update WCO sidebar readouts
+            self.lbl_wco_val_x.configure(text=f"{self.wco[0]:.3f}")
+            self.lbl_wco_val_y.configure(text=f"{self.wco[1]:.3f}")
+            self.lbl_wco_val_z.configure(text=f"{self.wco[2]:.3f}")
 
             # State Banner display
             self.lbl_state_val.configure(text=self.machine_state.upper())
