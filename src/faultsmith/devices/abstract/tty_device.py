@@ -55,7 +55,7 @@ class TTYDevice(Device):
         Raises:
             FileNotFoundError: If tty path is not found.
         """
-        if tty_or_id.startswith("/dev/tty"):
+        if tty_or_id.startswith("/dev/"):
             possible_path = os.path.realpath(tty_or_id)
         elif tty_or_id.startswith("tty"):
             possible_path = f"/dev/{tty_or_id}"
