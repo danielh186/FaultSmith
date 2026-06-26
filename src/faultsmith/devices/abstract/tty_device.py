@@ -21,7 +21,7 @@ class TTYDevice(Device):
     def __init__(
         self, tty_or_id: str, name: str | None = None, id: str | int = ""
     ) -> None:
-        """Resolve tty path of serial device form name or id.
+        """Resolve tty path of serial device from name or id.
 
         Args:
             tty_or_id (str, optional): Device path or USB serial ID.
@@ -44,7 +44,7 @@ class TTYDevice(Device):
         Device.__init__(self, name, id)
 
     def resolve_tty_path(self, tty_or_id: str) -> str:
-        """Resolve tty path of serial device form name or id.
+        """Resolve tty path of serial device from name or id.
 
         Args:
             tty_or_id (str): Device path or USB serial ID.
@@ -56,9 +56,13 @@ class TTYDevice(Device):
             FileNotFoundError: If tty path is not found.
         """
         if tty_or_id.startswith("/dev/tty"):
-            if os.path.exists(tty_or_id):
-                return tty_or_id
-            else:
-                raise FileNotFoundError(f"TTY device '{tty_or_id}' not found.")
+            possible_path = os.path.realpath(tty_or_id)
+        elif tty_or_id.startswith("tty"):
+            possible_path = f"/dev/{tty_or_id}"
         else:
-            return usb_utils.find_tty_by_id(tty_or_id)
+            possible_path = usb_utils.find_tty_by_id(tty_or_id)
+
+        if not (possible_path.startswith("/dev/tty") and os.path.exists(possible_path)):
+            raise FileNotFoundError(f"No tty device found matching '{tty_or_id}'.")
+
+        return possible_path
