@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------- #
 import os
 from datetime import datetime, timezone
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
 from sqlalchemy import (
     JSON,
@@ -23,9 +23,8 @@ Base = declarative_base()
 class CampaignMetadata(Base):
     __tablename__ = "campaign_metadata"
 
-    # Single row table to hold flexible JSON data
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    parameters = Column(JSON, nullable=False)
+    key = Column(String, primary_key=True)
+    value = Column(JSON, nullable=False)
 
 
 class ResultCategory(Base):
@@ -149,24 +148,20 @@ class SQLiteLogger:
         if not params:
             return
 
-        config_record = self.session.query(CampaignMetadata).first()
+        for k, v in params.items():
+            config_record = (
+                self.session.query(CampaignMetadata)
+                .filter(CampaignMetadata.key == k)
+                .first()
+            )
+            if config_record:
+                config_record.value = v
+            else:
+                new_record = CampaignMetadata(key=k, value=v)
+                self.session.add(new_record)
 
-        if not config_record:
-            # Create fresh record if none exists
-            config_record = CampaignMetadata(parameters=params)
-            self.session.add(config_record)
-            print("INFO: Initial experiment configuration saved.")
-        else:
-            # Cast the attribute explicitly to a dict so Pylance knows it's a standard dictionary
-
-            # This fixes lines 145 and 146 by stopping Pylance from inferring 'bytes'
-            current_params = dict(cast(dict[str, Any], config_record.parameters))
-            current_params.update(params)
-
-            # Re-assign to trigger dirty-tracking mechanism on JSON type
-            # We use cast() here to satisfy the expected Column assignment type check
-            config_record.parameters = cast(Any, current_params)
-            print("INFO: Experiment configuration updated with new keys.")
+        self.session.commit()
+        print("INFO: Experiment configuration metadata updated.")
 
     def add_category(
         self,
