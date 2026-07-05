@@ -81,6 +81,7 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
 
             elif isinstance(device, str):
                 # Devfs path
+                # TODO: also detect /dev/serial/by-id
                 if device.startswith("/dev/tty"):
                     self._usb_hub_path, self._usb_port_num = (
                         find_usb_port_by_devfs_path(device)

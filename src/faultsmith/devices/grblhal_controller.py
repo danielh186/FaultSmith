@@ -67,7 +67,13 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         self.ser = LinuxTTY(self._tty)
         XYZ_Stage.__init__(self)
 
-    def _handle_error(self, error: Exception, func_name: Optional[str] = None) -> Any:
+    def _handle_error(
+        self,
+        error: Exception,
+        func_name: str | None = None,
+        func_args: tuple[Any, ...] = (),
+        func_kwargs: dict[str, Any] | None = None,
+    ) -> Any:
         """Handler function for errors raised by a device's methods.
 
         This method is the heart of the automated error-handling system. It is
@@ -98,8 +104,12 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
 
         Args:
             error (Exception): The original exception caught by the decorator.
-            func_name (Optional[str]): The name of the method or property that
+            func_name (str | None): The name of the method or property that
                 the error was caught from. Defaults to None.
+            func_args (tuple[Any, ...]): The arguments passed to the method.
+                Defaults to an empty tuple.
+            func_kwargs (dict[str, Any] | None): The keyword arguments passed to
+                the method. Defaults to None.
 
         Returns:
             Any: A fallback value provided to the original caller if the

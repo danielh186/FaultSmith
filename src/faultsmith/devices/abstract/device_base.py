@@ -77,7 +77,7 @@ def handle_device_errors(
                 try:
                     # If the devices _handle_error function finishes normally,
                     # the decorator considers the error fully resolved.
-                    return self._handle_error(e, func_name)
+                    return self._handle_error(e, func_name, args, kwargs)
                 except Exception as handler_error:
                     # Otherwise throw exception as DeviceError
                     raise DeviceError(self, handler_error) from handler_error
@@ -196,7 +196,13 @@ class Device(ABC):
                     new_prop._is_guarded = True
                     setattr(cls, name, new_prop)
 
-    def _handle_error(self, error: Exception, func_name: str | None = None) -> Any:
+    def _handle_error(
+        self,
+        error: Exception,
+        func_name: str | None = None,
+        func_args: tuple[Any, ...] = (),
+        func_kwargs: dict[str, Any] | None = None,
+    ) -> Any:
         """Handler function for errors raised by a device's methods.
 
         This method is the heart of the automated error-handling system. It is
@@ -229,6 +235,10 @@ class Device(ABC):
             error (Exception): The original exception caught by the decorator.
             func_name (str | None): The name of the method or property that
                 the error was caught from. Defaults to None.
+            func_args (tuple[Any, ...]): The arguments passed to the method.
+                Defaults to an empty tuple.
+            func_kwargs (dict[str, Any] | None): The keyword arguments passed to
+                the method. Defaults to None.
 
         Returns:
             Any: A fallback value provided to the original caller if the
@@ -262,6 +272,60 @@ class Device(ABC):
         # ruff: noqa: DOC502
         raise
         return None
+
+    def _execute_recovery(
+        self,
+        recovery_func: Callable[[int], None],
+        func_name: str | None = None,
+        func_args: tuple[Any, ...] = (),
+        func_kwargs: dict[str, Any] | None = None,
+        max_attempts: int = 3,
+    ) -> Any:
+        """Helper to safely execute a recovery routine and recall the original method.
+
+        This manages the `_is_recovering` circuit breaker to prevent infinite nested
+        loops and handles up to `max_attempts` retries.
+
+        Args:
+            recovery_func: A callable that executes the recovery steps. Receives the attempt index (0-based).
+            func_name: The original function name to recall after recovery.
+            func_args: The positional args for the original function.
+            func_kwargs: The keyword args for the original function.
+            max_attempts: Maximum number of times to try the recovery loop.
+
+        Returns:
+            The result of recalling the original function.
+        """
+        self._is_recovering = True
+        try:
+            for attempt in range(max_attempts):
+                try:
+                    recovery_func(attempt)
+
+                    if func_name:
+                        attr = getattr(self.__class__, func_name, None)
+                        if attr is not None:
+                            if isinstance(attr, property):
+                                if func_args:
+                                    # It's a setter
+                                    setattr(self, func_name, func_args[0])
+                                    return None
+                                else:
+                                    # It's a getter
+                                    return getattr(self, func_name)
+                            elif callable(attr):
+                                return getattr(self, func_name)(
+                                    *func_args, **(func_kwargs or {})
+                                )
+                    return None
+                except Exception as loop_err:
+                    print(f"recovery_loop_err: {loop_err}") # TODO: remove
+                    if attempt == max_attempts - 1:
+                        raise RuntimeError(
+                            f"Recovery with {recovery_func.__name__} failed after {max_attempts} attempts."
+                        ) from loop_err
+        finally:
+            self._is_recovering = False
 
     @abstractmethod
     def connect(self, *args: Any, **kwargs: Any) -> None:
@@ -317,7 +381,6 @@ class Powerable(ABC):
         """Power cycle the device (off then on)."""
         self.power_off()
         self.power_on()
-
 
 # Also see:
 #   - devices/abstract/tty_device.py   (Auto resolves tty on __init__)

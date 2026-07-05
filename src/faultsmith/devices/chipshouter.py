@@ -29,7 +29,8 @@ __doc_title__ = "ChipShouter"
 
 import logging
 import time
-from typing import override
+from typing import Any, override
+from xml.dom.minidom import Element
 
 from chipshouter import ChipSHOUTER
 
@@ -54,8 +55,8 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     #: Maximum voltage (500 V)
     _max_voltage: int = 500
 
-    #: Default configuration (set when :meth:`reset` is called)
-    default_configuration: dict = {
+    #: Default intended state
+    default_state: dict[str, Any] = {
         "voltage": 160,
         "absent_temp": 60,  # Allow of skipping temp checks for max. 60s
         "emode": False,  # Set Pin 12 to "arm"
@@ -64,6 +65,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
         "mute": True,  # mute buzzer
         "arm_timeout": 3,  # disarm after 3 minutes of inactivity
         "pat_enable": False,  # disable pattern trigger
+        "armed": False,
     }
 
     def __init__(self, tty_or_id: str = "NewAE_ChipSHOUTER_Serial") -> None:
@@ -79,9 +81,180 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
         USBPower.__init__(self, self._tty)
         EMFI_Injector.__init__(self)
 
+        self.state = self.default_state.copy()
+
     # ---------------------------------------------------------------------------- #
     #                              Device Base Methods                             #
     # ---------------------------------------------------------------------------- #
+
+    @requires_connection
+    def apply_state(self, state_dict: dict[str, Any]) -> None:
+        """Apply the provided state to the hardware."""
+        self.state.update(state_dict)
+
+        for key in ["absent_temp", "emode", "arm_timeout", "pat_enable"]:
+            if key in state_dict:
+                setattr(self._cs, key, state_dict[key])
+
+        if state_dict.get("voltage") is not None:
+            self.voltage = state_dict["voltage"]
+
+        if state_dict.get("mute") is not None:
+            self.mute = state_dict["mute"]
+
+        if state_dict.get("hwtrig_mode") is not None:
+            self.hwtrig_mode = state_dict["hwtrig_mode"]
+
+        if state_dict.get("hwtrig_term") is not None:
+            self.hwtrig_term = state_dict["hwtrig_term"]
+
+        if state_dict.get("armed"):
+            self.arm()
+        else:
+            self.disarm()
+
+    def _handle_error(
+        self,
+        error: Exception,
+        func_name: str | None = None,
+        func_args: tuple[Any, ...] = (),
+        func_kwargs: dict[str, Any] | None = None,
+    ) -> Any:
+        # Prevent infinite recursion if a wrapped method (e.g. connect) fails during recovery
+        if getattr(self, "_is_recovering", False):
+            raise error
+
+        error_type = type(error).__name__
+        error_msg = str(error)
+        print(f"Device error from function {func_name}: {error_msg}")
+        print(f"func_args: {func_args}")
+        print(f"func_kwargs: {func_kwargs}")
+
+
+        # TODO: JUST ALWAYS RESET (suboptimal but actually reliable...)
+        target_state = self.state.copy()
+            
+        def recover_by_resetting(attempt: int) -> None:
+            logging.warning(
+                f"Final recovery attempt: Reconnecting and resetting chipshouter and reapplying state (attempt {attempt + 1}/{max_recovery_attempts})."
+            )
+            # self.reset()
+            # time.sleep(5)
+            self.connect()
+            self.apply_state(target_state)
+            
+        max_recovery_attempts = 3 # 3 attempts with full resetting
+
+        return self._execute_recovery(
+            recover_by_resetting,
+            func_name,
+            func_args,
+            func_kwargs,
+            max_recovery_attempts,
+        )
+
+
+
+
+        # Previous recovery attempt failed
+        if func_name == "_execute_recovery":
+            target_state = self.state.copy()
+            
+            def recover_by_resetting(attempt: int) -> None:
+                logging.warning(
+                    f"Final recovery attempt: Resetting chipshouter and reapplying state (attempt {attempt + 1}/{max_recovery_attempts})."
+                )
+                self.reset()
+                time.sleep(5)
+                self.connect()
+                self.apply_state(target_state)
+                
+            max_recovery_attempts = 3 # 3 attempts with full resetting
+
+            return self._execute_recovery(
+                recover_by_resetting,
+                func_name,
+                func_args,
+                func_kwargs,
+                max_recovery_attempts,
+            )
+            
+            
+        if (
+            "Reset_Exception" in error_type
+            and "ChipSHOUTER unit has reset" in error_msg
+        ):
+            def recover_unexpected_reset(attempt: int) -> None:
+                time.sleep(5)
+                self.connect()
+                self.apply_state(target_state)
+                
+            target_state = self.state.copy()
+            max_recovery_attempts = 10
+            logging.error("ChipSHOUTER reset unexpectedly."
+                          f"Waiting 5 seconds and then reinitalize. (max {max_recovery_attempts} attempts)")
+
+            return self._execute_recovery(
+                recover_unexpected_reset,
+                func_name,
+                func_args,
+                func_kwargs,
+                max_recovery_attempts,
+            )
+
+        if "RuntimeError" in error_type and "did not stabilize" in error_msg: # TODO: replace with "if VoltageUnstableError"
+            def recover_voltage_stabilize_timeout(attempt: int) -> None:
+                self.disarm()
+
+                # Wait for capacitor discharge (below 50V)
+                deadline = time.perf_counter() + 15.0
+                while self._cs.voltage.measured > 50 and time.perf_counter() < deadline:
+                    time.sleep(0.5)
+
+                # Rearming automatically climbs back up to the target voltage
+                self.arm()
+
+            max_recovery_attempts = 10
+            logging.error(
+                "Voltage failed to stabilize."
+                f"Rearming. ({max_recovery_attempts})."
+            )
+            
+            return self._execute_recovery(
+                recover_voltage_stabilize_timeout,
+                func_name,
+                func_args,
+                func_kwargs,
+                max_recovery_attempts,
+            )
+
+        # if temps_to_high
+
+        # TODO: divider: DEFAULT error handler (simply try to clear faults)  
+        if self._has_faults:
+            def recover_csfaults(attempt: int) -> None:
+                self.clear_faults(timeout=300)
+                # TODO: rearm if previously was armed
+                
+            max_recovery_attempts = 3
+            logging.warning(
+                "ChipSHOUTER has faults stored."
+                f"Trying to clear for 5 minutes. ({max_recovery_attempts} attempts)"
+            )
+            print("reset_recovery")
+            print(f"recovery_func_name: {func_name}")
+            print(f"recovery_func_args: {func_args}")
+            print(f"recovery_func_kwargs: {func_kwargs}")
+            return self._execute_recovery(
+                recover_csfaults,
+                func_name,
+                func_args,
+                func_kwargs,
+                max_recovery_attempts,
+            )
+
+        # No handler for fault -> raise it -> will probably cause script to cancel
+        raise error
 
     def connect(self) -> None:
         """Connect to the ChipShouter and issue a hardware :meth:`reset`.
@@ -112,9 +285,9 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
 
     @requires_connection
     def reset(self) -> None:
-        """Perform hardware reset and restore default configuration.
+        """Perform hardware reset and restore default state.
 
-        Default configuration:
+        Default state:
             * Voltage: 160 V
             * Absent temp: 60 s
             * emode (Pin 12 functionality): False (arm)
@@ -127,8 +300,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
         self._cs.reset = True
         time.sleep(0.5)
 
-        for key, value in self.default_configuration.items():
-            setattr(self._cs, key, value)
+        self.apply_state(self.default_state)
 
     # ---------------------------------------------------------------------------- #
     #                          EMFI_Injector Base Methods                          #
@@ -156,15 +328,11 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
                 " Lower voltages may still work but without guarantee."
             )
 
+        self.state["voltage"] = value
         self._cs.voltage = value
 
         if self._cs.voltage.set != value:  # type: ignore
             raise RuntimeError(f"Failed to set voltage to {value}!")
-
-        # If ChipShouter is armed, wait till measured voltage stabilizes at setpoint
-        # ==> Commented out because voltage is not very precise anyways...
-        # if self.is_armed:
-        #     self._wait_voltage_stabilized(timeout = 10.0, tolerance = 20.0)
 
     @requires_connection
     def arm(self, timeout: float = 10) -> None:
@@ -176,22 +344,26 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
         Raises:
             RuntimeError: On device fault or failure to arm.
         """  # noqa: DOC502
+        self.state["armed"] = True
         voltage_setpoint = self._cs.voltage.set
-        state = self._cs.state
-        if state == "armed":
-            # Force rearm to prevent timeout
-            self._cs.armed = True
-        elif state == "disarmed":
+        if self._has_faults:
+            raise RuntimeError(
+                f"Arming failed due to ChipSHOUTER faults"
+                # f"   state: {self._cs.state}"
+                # f"   faults_current: {self._cs.faults_current}"
+                # f"   faults_latched={self._cs.faults_latched}"
+            )
+
+        if self.is_armed:
+            # Rearming when already armed causes `fault_trigger_glitch` error
+            return
+        else: # TODO changed from elif state == "disarmed"
             # Always arm at min_voltage and then set the actual desired voltage
             # https://github.com/newaetech/ChipSHOUTER/issues/5
             self._cs.voltage = self._min_voltage
             self._cs.armed = True
-        elif state == "fault":
-            raise RuntimeError(
-                f"Arming failed because of faults! "
-                f"(current={self._cs.faults_current}, latched={self._cs.faults_latched})"
-            )
-
+            time.sleep(3)
+                       
         # Wait till CS is armed
         self._wait_armed(timeout=timeout)
 
@@ -201,6 +373,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     @requires_connection
     def disarm(self) -> None:
         """Disarm the EMFI output."""
+        self.state["armed"] = False
         self._cs.pulse = False
         self._cs.armed = False
 
@@ -223,6 +396,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     @mute.setter
     @requires_connection
     def mute(self, value: bool) -> None:
+        self.state["mute"] = value
         self._cs.mute = value
 
     @requires_connection
@@ -239,30 +413,31 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
             RuntimeError: If faults cannot be cleared
         """
         deadline = time.perf_counter() + timeout
-        logging.error(
-            f"ChipShouter Faults: current={self._cs.faults_current},"
-            f" latched={self._cs.faults_latched}. Clearing..."
-        )
 
-        if self._temps_too_high():
-            logging.warning("Temp too high, waiting...")
-            while self._temps_too_high():
-                if time.perf_counter() > deadline:
-                    raise RuntimeError("Failed to clear overtemp fault within timeout!")
-                time.sleep(1)
+        print("Clearing faults:")
+        print(f"   state: {self._cs.state}")
+        print(f"   faults_current: {self._cs.faults_current}")
+        print(f"   faults_latched: {self._cs.faults_latched}")
 
-        logging.warning("Trying to clear ChipShouter overtemp fault ")
-        while "fault_overtemp" in (self._cs.faults_current or []):
-            if time.perf_counter() > deadline:
-                raise RuntimeError("Failed to clear overtemp fault within timeout!")
-            self._cs.faults_current = 0
+        consecutive_clean_iterations = 0
+        while time.perf_counter() < deadline:
+            if self._temps_too_high():
+                logging.warning("Temp too high, waiting...")
+                consecutive_clean_iterations = 0
+            elif not self._has_faults:
+                consecutive_clean_iterations += 1
+                return
+            else:
+                self._cs.faults_current = 0 # clear faults
+                consecutive_clean_iterations = 0 # reset counter
             time.sleep(1)
-
-        # Wait one second before checking if faults are cleared
-        time.sleep(1)
-        faults = self._cs.faults_current
-        if faults:
-            raise RuntimeError(f"Failed to clear faults: {faults}!")
+                
+        raise RuntimeError(
+            "Failed to clear faults within timeout! "
+            f"   state: {self._cs.state}"
+            f"   faults_current: {self._cs.faults_current}"
+            f"   faults_latched: {self._cs.faults_latched}"
+        )
 
     # Trigger polarity (hwtrig_mode)
     @property
@@ -278,6 +453,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
 
     @hwtrig_mode.setter
     def hwtrig_mode(self, value: bool) -> None:
+        self.state["hwtrig_mode"] = value
         self._cs.hwtrig_mode = value
 
         if self._cs.hwtrig_mode != value:
@@ -299,6 +475,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     @hwtrig_term.setter
     @requires_connection
     def hwtrig_term(self, value: bool) -> None:
+        self.state["hwtrig_term"] = value
         self._cs.hwtrig_term = value
 
         if self._cs.hwtrig_term != value:
@@ -307,30 +484,69 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
     # ---------------------------------------------------------------------------- #
     #                               Private Helpers                                #
     # ---------------------------------------------------------------------------- #
+    @property
+    def _has_faults(self):
+        if self._cs.faults_current:
+            return True
+        if self._cs.state == "fault":
+            return True
+        else:
+            return False
+
     def _wait_voltage_stabilized(
-        self, timeout: float = 10.0, tolerance: float = 10.0
+        self,
+        timeout: float = 10.0,
+        tolerance: float | tuple[float, float] = 10.0,
+        poll_rate: float = 0.1,
+        consecutive_measurements_target: int = 3,
+        target_voltage: int | None = None,
     ) -> None:
         """Wait until the measured voltage stabilizes at the setpoint.
 
         Args:
             timeout (float): Timeout in seconds.
-            tolerance (float): Tolerance in volts.
+            tolerance (float | tuple[float, float]): Tolerance in volts. If a single
+                float is provided, it is used as the symmetric +/- tolerance. If a tuple
+                is provided, it should be (low_tolerance, high_tolerance).
+            poll_rate (float): Polling interval in seconds.
+            consecutive_measurements_target (int): Number of consecutive in-tolerance
+                measurements before the voltage is considered stabilized.
+            target_voltage (int | None): The expected target voltage. If None, it
+                is automatically retrieved from the device. If known it is more
+                efficient to pass it in to avoid polling from the device.
 
         Raises:
             RuntimeError: If the measured voltage does not stabilize within timeout.
         """
+        # TODO: check for faults!!!
+        if self._has_faults:
+            raise RuntimeError("Voltage will not stabilize, ChipSHOUTER experienced faults!")
+        # TODO: check if armed
+        if not self.is_armed:
+            print("TRYING TO ARM") # TODO: error that it is not armed
+            self.arm()
+        
+        if isinstance(tolerance, tuple):
+            tol_low, tol_high = tolerance
+        else:
+            tol_low = tol_high = tolerance
+
+        if target_voltage is None:
+            target_voltage = self.voltage
+
         deadline = time.perf_counter() + timeout
         consecutive_measurements = 0
         while time.perf_counter() < deadline:
-            if abs(self._cs.voltage.measured - self.voltage) <= tolerance:
+            measured = self._cs.voltage.measured
+            if (target_voltage - tol_low) <= measured <= (target_voltage + tol_high):
                 consecutive_measurements += 1
             else:
                 consecutive_measurements = 0
-            if consecutive_measurements >= 3:
+            if consecutive_measurements >= consecutive_measurements_target:
                 return
-            time.sleep(0.1)
+            time.sleep(poll_rate)
         raise RuntimeError(
-            f"Set voltage {self.voltage} did not stabilize within {timeout} seconds!"
+            f"Set voltage {target_voltage} did not stabilize within {timeout} seconds!"
         )
 
     def _wait_armed(self, timeout: float = 3.0) -> None:
@@ -359,6 +575,7 @@ class ChipShouter(  # noqa: D101 (undocumented-public-class)
         Returns:
             bool: True if unsafe temperature detected.
         """
+        # TODO: remove
         return any(
             temp > threshold
             for temp in [
