@@ -329,12 +329,12 @@ class USBPower(PowerSwitch):
         try:
             self._run_uhubctl([])
             return True  # Success, permissions ok
-        except subprocess.CalledProcessError as e:
-            if "There were permission problems while accessing USB." in e.stderr:
-                logging.warning(
-                    "Cannot access USB via uhubctl. Does your user have the correct permissions?\n"
-                    "    see: https://github.com/mvp/uhubctl#linux-usb-permissions"
-                )
+        except Exception:
+            logging.warning(
+                "Cannot access USB via uhubctl\n"
+                "Does your user have the correct permissions?\n"
+                "see: https://github.com/mvp/uhubctl#linux-usb-permissions"
+            )
             return False
 
     def _uhubctl_supports_power_switching(self) -> bool:
