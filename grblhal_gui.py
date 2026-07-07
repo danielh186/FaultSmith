@@ -17,7 +17,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
-from typing import Any, Optional
+from typing import Any
 
 # Adjust path to import faultsmith from the local src/ folder if needed
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
@@ -47,14 +47,40 @@ COLOR_MUTED: str = "#4B5563"  # Muted button gray
 
 
 class ControllerWorker(threading.Thread):
-    """Background worker thread to handle all serial and CNC commands."""
+    """Represent the background worker thread to handle all serial and CNC commands."""
+
+    #: The queue containing incoming commands to execute.
+    cmd_queue: queue.Queue
+
+    #: The queue used to post status updates and events back to the GUI.
+    status_queue: queue.Queue
+
+    #: The GRBLHAL controller instance, or None if disconnected.
+    controller: GRBLHAL_CONTROLLER | None
+
+    #: The thread synchronization event used to signal shutdown.
+    shutdown_flag: threading.Event
+
+    #: The timestamp of the last status poll.
+    last_poll_time: float
+
+    #: The last known work coordinate offset (WCO) as [X, Y, Z] offsets.
+    current_wco: list[float]
+
+    #: The currently active work coordinate system index (1 = G54).
+    active_wcs: int
 
     def __init__(self, cmd_queue: queue.Queue, status_queue: queue.Queue) -> None:
-        """Initialize the background worker thread with command/status queues."""
+        """Initialize the background worker thread with command/status queues.
+
+        Args:
+            cmd_queue: The queue containing incoming commands.
+            status_queue: The queue used to report status.
+        """
         super().__init__(daemon=True)
         self.cmd_queue = cmd_queue
         self.status_queue = status_queue
-        self.controller: Optional[GRBLHAL_CONTROLLER] = None
+        self.controller = None
         self.shutdown_flag = threading.Event()
         self.last_poll_time = 0.0
         self.current_wco = [0.0, 0.0, 0.0]
@@ -77,7 +103,11 @@ class ControllerWorker(threading.Thread):
                         self.last_poll_time = now
 
     def execute_task(self, task: tuple[str, Any]) -> None:
-        """Execute a single queued task on the controller."""
+        """Execute a single queued task on the controller.
+
+        Args:
+            task: A tuple containing the task type and its arguments.
+        """
         task_type, args = task
         self.status_queue.put({"event": "task_start", "task_type": task_type})
 
@@ -105,23 +135,23 @@ class ControllerWorker(threading.Thread):
                 self.status_queue.put({"event": "disconnected"})
 
             elif task_type == "move":
-                pos, feed, rapid, absolute, seq, z_hop = args
+                pos, feed, absolute, seq, z_hop, rapid = args
                 if self.controller:
                     self.controller.move(
                         position=pos,
                         feedrate=feed,
-                        rapid=rapid,
                         absolute=absolute,
                         axis_sequence=seq,
-                        z_hop_safe=z_hop,
+                        z_hop=z_hop,
                         blocking=True,  # Blocks worker thread so we know when movement returns
+                        rapid=rapid,
                     )
                 self.status_queue.put({"event": "task_done", "task_type": "move"})
 
             elif task_type == "home":
                 axes = args
                 if self.controller:
-                    self.controller.home(axes=axes)
+                    self.controller.home(axes=axes, timeout=90)
                 self.status_queue.put({"event": "task_done", "task_type": "home"})
 
             elif task_type == "unlock":
@@ -141,17 +171,11 @@ class ControllerWorker(threading.Thread):
                     self.active_wcs = index
                 self.status_queue.put({"event": "wcs_changed", "wcs": index})
 
-            elif task_type == "set_mpos":
+            elif task_type == "set_wpos":
                 pos, wcs_idx = args
                 if self.controller:
-                    self.controller.set_mpos(pos, coordinate_system=wcs_idx)
-                self.status_queue.put({"event": "task_done", "task_type": "set_mpos"})
-
-            elif task_type == "set_wco":
-                offset, wcs_idx = args
-                if self.controller:
-                    self.controller.set_wco(offset, coordinate_system=wcs_idx)
-                self.status_queue.put({"event": "task_done", "task_type": "set_wco"})
+                    self.controller.set_wpos(pos, coordinate_system=wcs_idx)
+                self.status_queue.put({"event": "task_done", "task_type": "set_wpos"})
 
             elif task_type == "set_wco":
                 offset, wcs_idx = args
@@ -212,12 +236,158 @@ class ControllerWorker(threading.Thread):
 
 
 class CNCControllerGUI(tk.Tk):
-    """Tkinter Application window for CNC control."""
+    """Represent the main Tkinter application window for CNC control."""
+
+    #: The command queue for the worker thread.
+    cmd_queue: queue.Queue
+
+    #: The status queue for status updates from the worker thread.
+    status_queue: queue.Queue
+
+    #: The background controller worker thread.
+    worker: ControllerWorker
+
+    #: True if connected to the CNC machine, False otherwise.
+    connected: bool
+
+    #: The number of currently running movement or homing tasks.
+    running_tasks_count: int
+
+    #: The active machine state string (e.g. 'Idle', 'Run', 'Alarm').
+    machine_state: str
+
+    #: The machine position coordinates as [X, Y, Z].
+    mpos: list[float]
+
+    #: The work coordinate system offset coordinates as [X, Y, Z].
+    wco: list[float]
+
+    #: The active work coordinate system index (1 = G54).
+    active_wcs: int
+
+    #: The variable holding current jog increment size.
+    jog_increment: tk.DoubleVar
+
+    #: The variable holding the selected coordinate system for manual moves.
+    move_coord_system: tk.StringVar
+
+    #: The dropdown selector for available serial ports.
+    port_combo: ttk.Combobox
+
+    #: The button to scan and refresh available serial ports.
+    btn_refresh: tk.Button
+
+    #: The button to connect/disconnect from the serial port.
+    btn_connect: tk.Button
+
+    #: The status badge showing connection state.
+    lbl_conn_status: tk.Label
+
+    #: The frame containing the state status information.
+    state_frame: tk.Frame
+
+    #: The label displaying the text 'MACHINE STATE'.
+    lbl_state_title: tk.Label
+
+    #: The label displaying the actual active machine state.
+    lbl_state_val: tk.Label
+
+    #: The labels for work positions.
+    lbl_wpos_x: tk.Label
+    lbl_wpos_y: tk.Label
+    lbl_wpos_z: tk.Label
+
+    #: The labels for machine positions.
+    lbl_mpos_x: tk.Label
+    lbl_mpos_y: tk.Label
+    lbl_mpos_z: tk.Label
+
+    #: The label displaying the active WCS.
+    lbl_wcs_info: tk.Label
+
+    #: The label displaying current work coordinate offsets.
+    lbl_wco_info: tk.Label
+
+    #: The label displaying current feedrate and spindle speed.
+    lbl_feed_spindle: tk.Label
+
+    #: The motion status busy indicator label.
+    lbl_motion_indicator: tk.Label
+
+    #: The jogging buttons.
+    btn_y_up: tk.Button
+    btn_x_left: tk.Button
+    btn_x_right: tk.Button
+    btn_y_down: tk.Button
+    btn_z_up: tk.Button
+    btn_z_down: tk.Button
+
+    #: The absolute coordinate entry widgets for manual move.
+    ent_move_x: tk.Entry
+    ent_move_y: tk.Entry
+    ent_move_z: tk.Entry
+
+    #: The execution button for manual move.
+    btn_manual_move: tk.Button
+
+    #: The dropdown selector for selecting coordinate system.
+    wcs_combo: ttk.Combobox
+
+    #: The labels displaying the current work coordinate offsets.
+    lbl_wco_val_x: tk.Label
+    lbl_wco_val_y: tk.Label
+    lbl_wco_val_z: tk.Label
+
+    #: The entry widgets for custom work coordinate offsets.
+    ent_wco_x: tk.Entry
+    ent_wco_y: tk.Entry
+    ent_wco_z: tk.Entry
+
+    #: The buttons to set custom work coordinate offsets.
+    btn_wco_x: tk.Button
+    btn_wco_y: tk.Button
+    btn_wco_z: tk.Button
+
+    #: The button to touch-off/zero all axes.
+    btn_zero_all: tk.Button
+
+    #: The entry widgets for axis touch-off values.
+    ent_zero_x: tk.Entry
+    ent_zero_y: tk.Entry
+    ent_zero_z: tk.Entry
+
+    #: The buttons to touch-off individual axes.
+    btn_zero_x: tk.Button
+    btn_zero_y: tk.Button
+    btn_zero_z: tk.Button
+
+    #: The button to home all axes.
+    btn_home_all: tk.Button
+
+    #: The buttons to home individual axes.
+    btn_home_x: tk.Button
+    btn_home_y: tk.Button
+    btn_home_z: tk.Button
+
+    #: The control buttons for safety and overrides.
+    btn_unlock: tk.Button
+    btn_reset: tk.Button
+    btn_hold: tk.Button
+    btn_resume: tk.Button
+
+    #: The text widget displaying console logs and outputs.
+    txt_log: tk.Text
+
+    #: The entry widget for typing custom G-code commands.
+    ent_gcode: tk.Entry
+
+    #: The button to send custom G-code.
+    btn_send_gcode: tk.Button
 
     def __init__(self) -> None:
         """Initialize the Tkinter window, widgets, and worker thread."""
         super().__init__()
-        self.title("faultsmith CNC Controller (grblHAL)")
+        self.title("Faultsmith CNC Controller (grblHAL)")
         self.geometry("1100x750")
         self.configure(bg=BG_MAIN)
 
@@ -251,6 +421,7 @@ class CNCControllerGUI(tk.Tk):
         self.after(50, self.process_status_queue)
 
     def _setup_styles(self) -> None:
+        """Configure the custom styles and themes for ttk widgets."""
         style = ttk.Style(self)
         style.theme_use("clam")
 
@@ -287,6 +458,7 @@ class CNCControllerGUI(tk.Tk):
         )
 
     def _create_layout(self) -> None:
+        """Create and place all Tkinter widgets and panels in the window."""
         # Master Grid Configuration
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=0)  # Connection bar
@@ -690,13 +862,15 @@ class CNCControllerGUI(tk.Tk):
         move_body = tk.Frame(move_card, bg=BG_CARD)
         move_body.grid(row=1, column=0, sticky="nsew", padx=15, pady=(0, 10))
         move_body.columnconfigure((0, 1, 2, 3), weight=1)
-        move_body.rowconfigure((0, 1), weight=1)
+        move_body.rowconfigure((0, 1), weight=0)
 
         # Labels & Entry Fields for X, Y, Z
         input_style = {
             "bg": BG_CARD_LIGHT,
             "fg": TEXT_PRIMARY,
             "insertbackground": TEXT_PRIMARY,
+            "disabledbackground": BG_CARD_LIGHT,
+            "disabledforeground": TEXT_MUTED,
             "relief": "flat",
             "bd": 0,
         }
@@ -779,7 +953,8 @@ class CNCControllerGUI(tk.Tk):
             btn_pane,
             text="Move To",
             bg=COLOR_SUCCESS,
-            fg=BG_MAIN,
+            fg="#ffffff",
+            disabledforeground="#ffffff",
             font=("Helvetica", 10, "bold"),
             relief="flat",
             bd=0,
@@ -798,8 +973,6 @@ class CNCControllerGUI(tk.Tk):
         right_card = ttk.Frame(col2, style="Card.TFrame")
         right_card.grid(row=0, column=0, sticky="nsew")
         right_card.columnconfigure(0, weight=1)
-        right_card.rowconfigure((0, 1, 2, 3, 4, 5, 6, 7), weight=0)
-        right_card.rowconfigure(8, weight=1)
         right_card.rowconfigure((0, 1, 2, 3, 4, 5, 6, 7), weight=0)
         right_card.rowconfigure(8, weight=1)
 
@@ -824,12 +997,16 @@ class CNCControllerGUI(tk.Tk):
             homing_pane,
             text="Home All",
             bg=COLOR_ACCENT,
-            fg=BG_MAIN,
+            fg="#ffffff",
+            disabledforeground="#ffffff",
+            activebackground=COLOR_ACCENT,
+            activeforeground="#ffffff",
             relief="flat",
             bd=0,
             font=("Helvetica", 9, "bold"),
             command=self.home_all,
         )
+
         self.btn_home_all.grid(row=0, column=0, sticky="ew", padx=2, pady=5, ipady=4)
 
         self.btn_home_x = tk.Button(
@@ -1010,11 +1187,10 @@ class CNCControllerGUI(tk.Tk):
         # Zero / Set coordinates
         zero_pane = tk.Frame(right_card, bg=BG_CARD)
         zero_pane.grid(row=8, column=0, sticky="nsew", padx=15, pady=(0, 15))
-        zero_pane.grid(row=8, column=0, sticky="nsew", padx=15, pady=(0, 15))
         zero_pane.columnconfigure(0, weight=1)
         zero_pane.columnconfigure(1, weight=2)
         zero_pane.columnconfigure(2, weight=1)
-        zero_pane.rowconfigure((0, 1, 2, 3), weight=1)
+        zero_pane.rowconfigure((0, 1, 2, 3), weight=0)
 
         tk.Label(
             zero_pane,
@@ -1034,8 +1210,10 @@ class CNCControllerGUI(tk.Tk):
         self.btn_zero_all = tk.Button(
             zero_pane,
             text="Zero All Axes",
-            bg=COLOR_WARNING,
-            fg=BG_MAIN,
+            bg=BG_CARD_LIGHT,
+            fg=TEXT_PRIMARY,
+            activebackground=BG_CARD_LIGHT,
+            activeforeground=COLOR_ACCENT,
             relief="flat",
             bd=0,
             font=("Helvetica", 8, "bold"),
@@ -1200,18 +1378,46 @@ class CNCControllerGUI(tk.Tk):
         )
         self.btn_send_gcode.grid(row=0, column=1, sticky="ns")
 
+        # Hover events and pointer cursors setup
+        self.btn_home_all.bind(
+            "<Enter>",
+            lambda e: self.btn_home_all.configure(bg="#ffffff", fg="#000000"),
+        )
+        self.btn_home_all.bind(
+            "<Leave>",
+            lambda e: self.btn_home_all.configure(bg=COLOR_ACCENT, fg="#ffffff"),
+        )
+
+        def _apply_button_cursors(w: tk.Widget) -> None:
+            """Recursively apply cursor style to all buttons.
+
+            Args:
+                w: The root widget to start applying cursors from.
+            """
+            if isinstance(w, (tk.Button, tk.Radiobutton)):
+                w.configure(cursor="hand2")
+            for child in w.winfo_children():
+                _apply_button_cursors(child)
+
+        _apply_button_cursors(self)
+
         # Initial control states
         self._update_ui_state()
 
     def log(self, text: str, tag: str = "resp") -> None:
-        """Append a message to the scrollable console text area."""
+        """Append a message to the scrollable console text area.
+
+        Args:
+            text: The message content to log.
+            tag: The tags used for syntax coloring.
+        """
         self.txt_log.configure(state="normal")
         self.txt_log.insert(tk.END, text + "\n", tag)
         self.txt_log.see(tk.END)
         self.txt_log.configure(state="disabled")
 
     def refresh_ports(self) -> None:
-        """Scan system for serial interfaces and populate the port selector."""
+        """Scan the system for serial interfaces and populate the port selector."""
         self.log("Scanning system for serial ports...", "info")
         ports = []
 
@@ -1256,8 +1462,12 @@ class CNCControllerGUI(tk.Tk):
             self.log(f"Connecting to port '{port}'...", "info")
             self.cmd_queue.put(("connect", port))
 
-    def on_wcs_change(self, event: Optional[tk.Event] = None) -> None:
-        """Triggered when the WCS combobox selection changes."""
+    def on_wcs_change(self, event: tk.Event | None = None) -> None:
+        """Handle changes in the selected Work Coordinate System.
+
+        Args:
+            event: The optional Tkinter event that triggered this callback.
+        """
         wcs_str = self.wcs_combo.get()
         # Parse out index (e.g. "G54 (WCS 1)" -> 1)
         try:
@@ -1271,7 +1481,12 @@ class CNCControllerGUI(tk.Tk):
             self.log(f"Failed to parse WCS index: {str(e)}", "error")
 
     def jog(self, axis: str, direction: int) -> None:
-        """Calculate and dispatch relative jogging command."""
+        """Calculate and dispatch a relative jogging command.
+
+        Args:
+            axis: The axis to jog ('X', 'Y', or 'Z').
+            direction: The direction of movement (1 for positive, -1 for negative).
+        """
         increment = self.jog_increment.get()
         offset = direction * increment
         self.log(f"Jogging: {axis} by {offset:+.3f} mm", "cmd")
@@ -1282,7 +1497,7 @@ class CNCControllerGUI(tk.Tk):
 
         # Jog commands use move on background worker
         # Jogging should not perform z_hop safety to move single axes independently
-        self.cmd_queue.put(("move", (position, None, False, False, ["xyz"], False)))
+        self.cmd_queue.put(("move", (position, None, False, ["xyz"], False, False)))
 
     def execute_manual_move(self) -> None:
         """Formulate absolute linear movement from coordinate text entries."""
@@ -1319,7 +1534,7 @@ class CNCControllerGUI(tk.Tk):
                 # WCS move via worker thread move task
                 # z_hop is set to False for manual move (G90 absolute)
                 self.cmd_queue.put(
-                    ("move", (position, None, False, True, ["xyz"], False))
+                    ("move", (position, None, True, ["xyz"], False, False))
                 )
         except ValueError:
             messagebox.showerror(
@@ -1327,7 +1542,11 @@ class CNCControllerGUI(tk.Tk):
             )
 
     def set_axis_offset(self, axis: str) -> None:
-        """Set a custom coordinate offset (touch off) on a specific axis."""
+        """Set a custom coordinate offset (touch off) on a specific axis.
+
+        Args:
+            axis: The axis to offset ('X', 'Y', or 'Z').
+        """
         try:
             entry = {"X": self.ent_zero_x, "Y": self.ent_zero_y, "Z": self.ent_zero_z}[
                 axis
@@ -1347,41 +1566,18 @@ class CNCControllerGUI(tk.Tk):
             position[axis_idx] = desired_val
 
             # dispatch to worker to set position mapping
-            self.cmd_queue.put(("set_mpos", (position, self.active_wcs)))
+            self.cmd_queue.put(("set_wpos", (position, self.active_wcs)))
         except ValueError:
             messagebox.showerror(
                 "Input Error", "Please enter a valid number for the offset."
             )
 
     def set_wco_offset(self, axis: str) -> None:
-        """Set a custom work coordinate offset (WCO) directly for a specific axis."""
-        try:
-            entry = {"X": self.ent_wco_x, "Y": self.ent_wco_y, "Z": self.ent_wco_z}[
-                axis
-            ]
-            value_str = entry.get().strip()
-            if not value_str:
-                return
+        """Set a custom work coordinate offset (WCO) directly for a specific axis.
 
-            desired_val = float(value_str)
-            self.log(
-                f"Setting WCO offset for {axis} axis to {desired_val:.3f} mm in WCS {self.active_wcs}",
-                "cmd",
-            )
-
-            offset = [None, None, None]
-            axis_idx = {"X": 0, "Y": 1, "Z": 2}[axis]
-            offset[axis_idx] = desired_val
-
-            # dispatch to worker to set WCO offset
-            self.cmd_queue.put(("set_wco", (offset, self.active_wcs)))
-        except ValueError:
-            messagebox.showerror(
-                "Input Error", "Please enter a valid number for the offset."
-            )
-
-    def set_wco_offset(self, axis: str) -> None:
-        """Set a custom work coordinate offset (WCO) directly for a specific axis."""
+        Args:
+            axis: The axis to set the WCO for ('X', 'Y', or 'Z').
+        """
         try:
             entry = {"X": self.ent_wco_x, "Y": self.ent_wco_y, "Z": self.ent_wco_z}[
                 axis
@@ -1410,7 +1606,7 @@ class CNCControllerGUI(tk.Tk):
     def zero_all(self) -> None:
         """Touch off all axes to zero in the active coordinate system."""
         self.log(f"Zeroing all axes in active WCS {self.active_wcs}", "cmd")
-        self.cmd_queue.put(("set_mpos", ([0.0, 0.0, 0.0], self.active_wcs)))
+        self.cmd_queue.put(("set_wpos", ([0.0, 0.0, 0.0], self.active_wcs)))
 
     def home_all(self) -> None:
         """Trigger homing sequence for all axes."""
@@ -1418,7 +1614,11 @@ class CNCControllerGUI(tk.Tk):
         self.cmd_queue.put(("home", None))
 
     def home_axis(self, axis: str) -> None:
-        """Trigger homing sequence for a single axis."""
+        """Trigger homing sequence for a single axis.
+
+        Args:
+            axis: The axis to home ('X', 'Y', or 'Z').
+        """
         self.log(f"Homing axis: {axis}...", "cmd")
         self.cmd_queue.put(("home", axis))
 
@@ -1428,7 +1628,7 @@ class CNCControllerGUI(tk.Tk):
         self.cmd_queue.put(("unlock", None))
 
     def soft_reset(self) -> None:
-        """Dispatch soft reset immediately bypass command queue."""
+        """Send a soft reset immediately, bypassing the command queue."""
         self.log("Sending soft reset (0x18)...", "error")
         # Soft reset bypasses the worker command queue to be instant
         if self.worker.controller:
@@ -1438,7 +1638,7 @@ class CNCControllerGUI(tk.Tk):
                 self.log(f"Reset failed: {str(e)}", "error")
 
     def feed_hold(self) -> None:
-        """Send feed hold instant pause."""
+        """Send a feed hold to pause the movement immediately."""
         self.log("Pausing feed (Feed Hold)...", "warning")
         if self.worker.controller:
             try:
@@ -1447,7 +1647,7 @@ class CNCControllerGUI(tk.Tk):
                 self.log(f"Feed Hold failed: {str(e)}", "error")
 
     def cycle_resume(self) -> None:
-        """Send cycle start resume."""
+        """Send a cycle start to resume movement."""
         self.log("Resuming feed (Cycle Start)...", "info")
         if self.worker.controller:
             try:
@@ -1476,26 +1676,41 @@ class CNCControllerGUI(tk.Tk):
 
         self.after(50, self.process_status_queue)
 
-    def _handle_status_msg(self, msg: dict) -> None:
+    def _handle_status_msg(self, msg: dict[str, Any]) -> None:
+        """Handle a status message received from the background worker thread.
+
+        Args:
+            msg: A dictionary containing event data and status information.
+        """
         event = msg.get("event")
 
         if event == "task_start":
-            if msg.get("task_type") in ["move", "home"]:
+            task_type = msg.get("task_type")
+            if task_type in ["move", "home"]:
                 self.running_tasks_count += 1
+                if task_type == "move":
+                    self.machine_state = "Run"
+                elif task_type == "home":
+                    self.machine_state = "Home"
                 self._update_busy_indicator()
+                self._update_state_display()
 
         elif event == "task_done":
-            if msg.get("task_type") in ["move", "home"]:
+            task_type = msg.get("task_type")
+            if task_type in ["move", "home"]:
                 self.running_tasks_count = max(0, self.running_tasks_count - 1)
+                self.machine_state = "Idle"
                 self._update_busy_indicator()
+                self._update_state_display()
 
         elif event == "task_error":
-            if msg.get("task_type") in ["move", "home"]:
+            task_type = msg.get("task_type")
+            if task_type in ["move", "home"]:
                 self.running_tasks_count = max(0, self.running_tasks_count - 1)
+                self.machine_state = "Alarm"
                 self._update_busy_indicator()
-            self.log(
-                f"ERROR executing {msg.get('task_type')}: {msg.get('message')}", "error"
-            )
+                self._update_state_display()
+            self.log(f"ERROR executing {task_type}: {msg.get('message')}", "error")
 
         elif event == "connected":
             self.connected = True
@@ -1516,10 +1731,7 @@ class CNCControllerGUI(tk.Tk):
             self.running_tasks_count = 0
             self.lbl_conn_status.configure(text="● OFFLINE", fg=COLOR_DANGER)
             self.btn_connect.configure(text="Connect", bg=COLOR_ACCENT)
-            self.lbl_state_val.configure(text="OFFLINE", fg=TEXT_MUTED)
-            self.lbl_wco_val_x.configure(text="0.000")
-            self.lbl_wco_val_y.configure(text="0.000")
-            self.lbl_wco_val_z.configure(text="0.000")
+            self._update_state_display()
             self.lbl_wco_val_x.configure(text="0.000")
             self.lbl_wco_val_y.configure(text="0.000")
             self.lbl_wco_val_z.configure(text="0.000")
@@ -1555,11 +1767,6 @@ class CNCControllerGUI(tk.Tk):
             self.lbl_mpos_x.configure(text=f"{self.mpos[0]:.3f}")
             self.lbl_mpos_y.configure(text=f"{self.mpos[1]:.3f}")
             self.lbl_mpos_z.configure(text=f"{self.mpos[2]:.3f}")
-
-            # Update WCO sidebar readouts
-            self.lbl_wco_val_x.configure(text=f"{self.wco[0]:.3f}")
-            self.lbl_wco_val_y.configure(text=f"{self.wco[1]:.3f}")
-            self.lbl_wco_val_z.configure(text=f"{self.wco[2]:.3f}")
 
             # Update WCO sidebar readouts
             self.lbl_wco_val_x.configure(text=f"{self.wco[0]:.3f}")
@@ -1626,6 +1833,22 @@ class CNCControllerGUI(tk.Tk):
         else:
             self.lbl_motion_indicator.configure(fg=BG_CARD)  # Match bg to hide
 
+    def _update_state_display(self) -> None:
+        """Update the machine state banner text and color."""
+        self.lbl_state_val.configure(text=self.machine_state.upper())
+        state_colors = {
+            "idle": COLOR_SUCCESS,
+            "run": COLOR_RUN,
+            "hold": COLOR_WARNING,
+            "alarm": COLOR_DANGER,
+            "home": COLOR_ACCENT,
+            "jog": COLOR_RUN,
+            "offline": TEXT_MUTED,
+        }
+        self.lbl_state_val.configure(
+            fg=state_colors.get(self.machine_state.lower(), TEXT_PRIMARY)
+        )
+
     def _update_ui_state(self) -> None:
         """Enable or disable interactive widgets based on connection status."""
         state = "normal" if self.connected else "disabled"
@@ -1649,6 +1872,12 @@ class CNCControllerGUI(tk.Tk):
         self.btn_home_x.configure(state=state)
         self.btn_home_y.configure(state=state)
         self.btn_home_z.configure(state=state)
+        self.btn_wco_x.configure(state=state)
+        self.btn_wco_y.configure(state=state)
+        self.btn_wco_z.configure(state=state)
+        self.ent_wco_x.configure(state=state)
+        self.ent_wco_y.configure(state=state)
+        self.ent_wco_z.configure(state=state)
         self.btn_zero_all.configure(state=state)
         self.btn_zero_x.configure(state=state)
         self.btn_zero_y.configure(state=state)

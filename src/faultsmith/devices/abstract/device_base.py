@@ -1,6 +1,118 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
-"""Abstract base class representing a generic hardware device."""
+"""Abstract base class representing a generic hardware device.
+
+This module provides the foundation for integrating various hardware devices into
+the FaultSmith framework. It defines a consistent interface, automated error
+handling, and connection management decorators to ensure robustness when communicating
+with hardware devices.
+
+Key Functionality
+-----------------
+1. **Uniform Interface**: The :class:`Device` base class enforces standard methods like
+    :meth:`~Device.connect`, :meth:`~Device.disconnect` and :attr:`~Device.is_connected`
+    ensuring all hardware plugins share a common lifecycle.
+2. **Automated Error Wrapping**: All methods and properties in subclasses (both public
+   and private, excluding dunder methods other than ``__init__`` and the
+   ``_handle_error`` method itself) are automatically wrapped to catch exceptions and
+   wrap them in a :class:`DeviceError`. This guarantees that device-specific errors are
+   annotated with the device's name and ID, aiding in multi-device orchestration.
+3. **Custom Error Recovery**: Subclasses can implement a :meth:`~Device._handle_error`
+   method to define automatic recovery procedures (e.g., reconnecting, power cycling)
+   before an error is escalated to the user. These recoveries are entirely transparent
+   to the user.
+4. **Mixins**: Optional mixins like :class:`Resettable` and :class:`Powerable` allow
+   devices to declare additional standardized capabilities.
+
+Related Modules
+---------------
+* :class:`~faultsmith.devices.abstract.tty_device.TTY_Device`: An extended base class
+    that automatically resolves and manages TTY serial ports upon initialization.
+* :class:`~faultsmith.drivers.power.usb_power.USB_Power`: A mixin for devices that
+    adds USB power switching capabilities.
+
+Automated Error Handling
+------------------------
+When a class inherits from :class:`Device`, its ``__init_subclass__`` method intercepts
+class creation and applies the :func:`handle_device_errors` decorator to all methods
+and properties (both public and private, excluding dunder methods other than
+``__init__`` and the ``_handle_error`` method itself).
+
+If a decorated method raises an exception, the decorator intercepts it:
+
+1. It checks if the device has a custom ``_handle_error`` method.
+2. If it does, the error is passed to it. The handler can attempt to recover.
+   For complex recovery scenarios requiring retries, the handler can utilize
+   the :meth:`~Device._execute_recovery` helper method. This method takes a custom
+   recovery function (e.g., to power cycle the device), runs it and then optionally
+   re-invokes the original failed method.
+3. If recovery is successful (either natively in the handler or via the
+   helper method), the execution continues seamlessly, returning the result to the
+   original caller.
+4. If recovery fails (or if no handler exists), the original exception is wrapped
+   in a :class:`DeviceError` and re-raised.
+
+Connection Management
+---------------------
+The :func:`requires_connection` decorator can be applied to any method or property
+that must only be executed when the hardware is actively connected. It verifies the
+device's :attr:`~Device.is_connected` property. If the device is disconnected, it
+immediately raises a :class:`DeviceError` instead of attempting hardware communication.
+
+Example: Implementing a Custom Device
+-------------------------------------
+Here is a minimal example demonstrating how to inherit from the :class:`Device` class
+and use the provided decorators:
+
+.. code-block:: python
+
+    from typing import Any
+    from faultsmith.devices.abstract.device_base import Device, requires_connection
+
+    class MyCustomDevice(Device):
+        \"\"\"Implementation for a custom serial device.\"\"\"
+
+        def __init__(self, port: str) -> None:
+            super().__init__(name="My Serial Device", id=port)
+            self.port = port
+            self._is_open = False
+
+        def connect(self) -> None:
+            # Code to open the hardware connection
+            self._is_open = True
+
+        def disconnect(self) -> None:
+            # Code to close the hardware connection
+            self._is_open = False
+
+        @property
+        def is_connected(self) -> bool:
+            return self._is_open
+
+        @requires_connection
+        def send_command(self, cmd: bytes) -> bytes:
+            # This method will raise a DeviceError if called while disconnected
+            return b"response"
+
+        def _handle_error(
+            self,
+            error: Exception,
+            func_name: str | None = None,
+            func_args: tuple[Any, ...] = (),
+            func_kwargs: dict[str, Any] | None = None,
+        ) -> Any:
+            # Custom recovery: if we get a specific error, try to reconnect
+            if isinstance(error, ConnectionError):
+                def recover(attempt: int) -> None:
+                    self.disconnect()
+                    self.connect()
+
+                return self._execute_recovery(
+                    recover, func_name, func_args, func_kwargs
+                )
+
+            raise error
+"""
 
 from __future__ import annotations
 
@@ -34,11 +146,11 @@ class DeviceError(Exception):
     """
 
     def __init__(self, device: Device, original_exception: Exception) -> None:
-        """Intializes a DeviceError.
+        """Initialize a DeviceError.
 
         Args:
-            device (Device): The device instance that caused the error.
-            original_exception (Exception): The original exception that was caught.
+            device: The device instance that caused the error.
+            original_exception: The original exception that was caught.
 
         Notes:
             - This allows you to distinguish which device caused an error
@@ -56,15 +168,15 @@ T = TypeVar("T")  # return type of the decorated function
 def handle_device_errors(
     func: Callable[..., T], func_name: str | None = None
 ) -> Callable[..., T]:
-    """Decorator to catch exceptions from device methods and wrap them in a DeviceError.
+    """Catch exceptions from device methods and wrap them in a DeviceError.
 
     Args:
-        func (Callable[..., T]): The method of a device class to wrap.
-        func_name (str | None): The name of the function that threw the error.
+        func: The method of a device class to wrap.
+        func_name: The name of the function that threw the error.
             Defaults to None.
 
     Returns:
-        Callable[..., T]: A wrapper function that behaves like the original, but raises
+        A wrapper function that behaves like the original, but raises
         `DeviceError(self, original_exception)` if any exception occurs.
     """
 
@@ -74,6 +186,11 @@ def handle_device_errors(
             return func(self, *args, **kwargs)
         except Exception as e:
             if hasattr(self, "_handle_error"):
+                # Prevent infinite recursion if a wrapped method (e.g. connect)
+                # fails during recovery
+                if getattr(self, "_is_recovering", False):
+                    raise DeviceError(self, e) from e
+
                 try:
                     # If the devices _handle_error function finishes normally,
                     # the decorator considers the error fully resolved.
@@ -95,10 +212,10 @@ def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
     raises a `DeviceError` with a descriptive message.
 
     Args:
-        method (Callable[..., T]): The method of a device class to decorate.
+        method: The method of a device class to decorate.
 
     Returns:
-        Callable[..., T]: A wrapper function that calls the original method
+        A wrapper function that calls the original method
         if the device is connected, otherwise raises `DeviceError`.
     """
 
@@ -117,7 +234,8 @@ def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
 class GuardedProperty(property):
     """A property subclass that allows custom attributes like _is_guarded."""
 
-    _is_guarded = False
+    #: Indicates whether the property is wrapped by handle_device_errors.
+    _is_guarded: bool = False
 
 
 class Device(ABC):
@@ -128,14 +246,20 @@ class Device(ABC):
     methods.
     """
 
+    #: Optional human-readable name of the device.
+    _name: str
+
+    #: Optional identifier for the device, e.g., serial number.
+    _id: str | int
+
     def __init__(self, name: str | None = None, id: str | int = "") -> None:
         """Initialize the base Device.
 
         Args:
-            name (str | None): Optional human-readable name of the device.
+            name: Optional human-readable name of the device.
                 Defaults to the class name if not provided.
-            id (str | int): Optional identifier for the device, e.g., serial number,
-                USB address, or network address.
+            id: Optional identifier for the device, e.g., serial number,
+                USB address, or network address. Defaults to "".
 
         Notes:
             Subclasses can extend this constructor to initialize device-specific
@@ -149,12 +273,15 @@ class Device(ABC):
         self._id = id
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
-        """Wraps subclass methods and properties with error handling.
+        """Wrap subclass methods and properties with error handling.
 
         This method intercepts class creation to ensure that any public-facing
         hardware interaction is guarded by the `handle_device_errors` decorator.
         It skips dunder methods (except __init__) and internal error handlers
         to maintain stability and prevent infinite recursion.
+
+        Args:
+            **kwargs: Additional keyword arguments for subclass initialization.
         """
         super().__init_subclass__(**kwargs)
 
@@ -203,7 +330,7 @@ class Device(ABC):
         func_args: tuple[Any, ...] = (),
         func_kwargs: dict[str, Any] | None = None,
     ) -> Any:
-        """Handler function for errors raised by a device's methods.
+        """Handle errors raised by a device's methods.
 
         This method is the heart of the automated error-handling system. It is
         automatically invoked by the `@handle_device_errors` decorator whenever
@@ -216,7 +343,7 @@ class Device(ABC):
         ``handle_device_errors`` decorator.
 
         This decorator will then call the device's ``handle_error`` method
-        (this method), if existant. The decorator interprets the outcome of
+        (this method), if existent. The decorator interprets the outcome of
         this method to decide the fate of the original function call:
 
         1. **Suppression (Return Strategy):**
@@ -232,16 +359,16 @@ class Device(ABC):
 
 
         Args:
-            error (Exception): The original exception caught by the decorator.
-            func_name (str | None): The name of the method or property that
+            error: The original exception caught by the decorator.
+            func_name: The name of the method or property that
                 the error was caught from. Defaults to None.
-            func_args (tuple[Any, ...]): The arguments passed to the method.
-                Defaults to an empty tuple.
-            func_kwargs (dict[str, Any] | None): The keyword arguments passed to
+            func_args: The arguments passed to the method.
+                Defaults to ().
+            func_kwargs: The keyword arguments passed to
                 the method. Defaults to None.
 
         Returns:
-            Any: A fallback value provided to the original caller if the
+            A fallback value provided to the original caller if the
                 error is suppressed.
 
         Raises:
@@ -281,20 +408,61 @@ class Device(ABC):
         func_kwargs: dict[str, Any] | None = None,
         max_attempts: int = 3,
     ) -> Any:
-        """Helper to safely execute a recovery routine and recall the original method.
+        """Execute a recovery routine safely and recall the original method.
 
-        This manages the `_is_recovering` circuit breaker to prevent infinite nested
-        loops and handles up to `max_attempts` retries.
+        This helper method is designed to be called from within a device's custom
+        :meth:`~Device._handle_error` implementation. It encapsulates the boilerplate
+        logic for retrying a failed operation multiple times. For each attempt, it
+        first executes the provided ``recovery_func`` to attempt to fix the underlying
+        hardware issue (e.g., reconnecting or power cycling). If the recovery steps
+        succeed, it dynamically re-invokes the original method that caused the error.
+
+        If the original method succeeds on retry, its result is returned and the
+        error is considered resolved. If the recovery steps or the retried method
+        fail again, the loop continues until ``max_attempts`` is reached, at which
+        point a ``RuntimeError`` is raised.
+
+        This automatically sets an ``_is_recovering`` flag during the recovery loop.
+        This flag is read by the :func:`handle_device_errors` decorator to act as a
+        circuit breaker, preventing infinite recursion if a wrapped method (like
+        ``connect()``) fails during the recovery process.
 
         Args:
-            recovery_func: A callable that executes the recovery steps. Receives the attempt index (0-based).
+            recovery_func: A callable that executes the recovery steps.
+                Receives the attempt index (0-based).
             func_name: The original function name to recall after recovery.
-            func_args: The positional args for the original function.
-            func_kwargs: The keyword args for the original function.
-            max_attempts: Maximum number of times to try the recovery loop.
+                Defaults to None.
+            func_args: The positional args for the original function. Defaults to ().
+            func_kwargs: The keyword args for the original function. Defaults to None.
+            max_attempts: Maximum number retr the recovery loop. Defaults to 3.
 
         Returns:
             The result of recalling the original function.
+
+        Raises:
+            RuntimeError: If all recovery attempts fail.
+
+        Example::
+
+            def _handle_error(
+                self,
+                error: Exception,
+                func_name: str | None = None,
+                func_args: tuple[Any, ...] = (),
+                func_kwargs: dict[str, Any] | None = None,
+            ) -> Any:
+                if isinstance(error, ConnectionError):
+                    # Define a recovery steps function
+                    def recover(attempt: int) -> None:
+                        self.disconnect()
+                        self.connect()
+
+                    # Run recovery and return the original function call result
+                    return self._execute_recovery(
+                        recover, func_name, func_args, func_kwargs
+                    )
+
+                raise error
         """
         self._is_recovering = True
         try:
@@ -319,7 +487,6 @@ class Device(ABC):
                                 )
                     return None
                 except Exception as loop_err:
-                    print(f"recovery_loop_err: {loop_err}") # TODO: remove
                     if attempt == max_attempts - 1:
                         raise RuntimeError(
                             f"Recovery with {recovery_func.__name__} failed after {max_attempts} attempts."
@@ -333,6 +500,10 @@ class Device(ABC):
 
         Establish a connection to the hardware, preparing it for operation.
         This may involve opening a serial port, USB interface, or network socket.
+
+        Args:
+            *args: Additional positional arguments for connection.
+            **kwargs: Additional keyword arguments for connection.
         """
         pass
 
@@ -348,7 +519,11 @@ class Device(ABC):
     @property
     @abstractmethod
     def is_connected(self) -> bool:
-        """True if device connected to device."""
+        """The current connection status of the device.
+
+        Returns:
+            True if connected, False otherwise.
+        """
         pass
 
 
@@ -381,7 +556,3 @@ class Powerable(ABC):
         """Power cycle the device (off then on)."""
         self.power_off()
         self.power_on()
-
-# Also see:
-#   - devices/abstract/tty_device.py   (Auto resolves tty on __init__)
-#   - drivers/power/usb_power.py       (Device Mixin that adds usb power switching)

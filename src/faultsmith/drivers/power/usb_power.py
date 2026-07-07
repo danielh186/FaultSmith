@@ -1,22 +1,39 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
-"""Driver to control USB port power via ``uhubctl``.
+"""Provide control over USB port power via the ``uhubctl`` command-line utility.
 
-Features:
-    - Automatically identifies a USB device from multiple formats:
-        - Hub path + port number (from uhubctl)
-        - Bus + device numbers (from lsusb)
-        - TTY device
-        - serial ID (from /dev/serial-by-id)
-    - Checks if `uhubctl` is installed and user has permissions.
-    - Verifies if a specific port supports per-port power switching.
-    - Provides methods to turn off, turn on, or power cycle the USB port.
+This module allows checking and switching the power state of USB ports
+under Linux. It supports automatically resolving various device identifiers
+(such as TTY paths, serial IDs, or bus/device numbers) to the correct
+USB hub path and port number using ``uhubctl``.
+
+Examples:
+    Toggle USB power for a target device:
+
+    .. code-block:: python
+
+        from faultsmith.drivers.power.usb_power import USBPower
+
+        # Initialize power control by specifying a TTY device path
+        power = USBPower(device="/dev/ttyUSB0", required=True)
+
+        # Turn power off
+        power.power_off()
+
+        # Turn power on
+        power.power_on()
+
+        # Power cycle the port with a 2.5-second delay
+        power.power_cycle(delay=2.5)
 """
+
+__doc_title__ = "USB Power"
 
 import logging
 import re
 import shutil
 import subprocess
+from typing import Any, override
 
 from ..misc.usb_utils import (
     find_tty_by_id,
@@ -24,47 +41,77 @@ from ..misc.usb_utils import (
     find_usb_port_by_devfs_path,
     find_usb_port_by_tty,
 )
+from .power_switch import PowerSwitch
 
 
-class USBPower:  # noqa: D101 (undocumented-public-class)
-    #: Original device identifier provided by the user.
-    _device: str | dict
+class USBPower(PowerSwitch):
+    """Control USB port power switching using the ``uhubctl`` utility.
 
-    #: Path to the USB hub controlling the port.
-    _usb_hub_path: str
+    Provide methods to control USB power for a single device/port. This class
+    can automatically resolve various device identifiers (like TTY paths,
+    serial IDs, or bus/device numbers) to the correct USB hub and port.
 
-    #: Port number on the hub controlling the device.
-    _usb_port_num: str
+    This class implements the :class:`~.power_switch.PowerSwitch` interface,
+    allowing it to be used interchangeably with other power switching devices.
+    If the attached device has an external power supply in addition to USB
+    power, subclasses can override :meth:`power_on`, :meth:`power_off`, and
+    :attr:`is_on` to control the external power, while still using
+    :meth:`usb_power_on`, :meth:`usb_power_off`, and :attr:`usb_is_on` to
+    independently control and query the USB connection.
 
-    #: If True, raise exceptions on errors.
+    Examples:
+        Inherit directly from :class:`USBPower` in a device definition:
+
+        .. code-block:: python
+
+            from faultsmith.devices.abstract.device_base import Device
+            from faultsmith.drivers.power.usb_power import USBPower
+
+            class MyDevice(Device, USBPower):
+                def __init__(self, device: str) -> None:
+                    Device.__init__(self)
+                    USBPower.__init__(self, device=device, required=True)
+    """
+
+    #: The original device identifier provided by the user.
+    _usb_power_device_identifier: str | dict[str, Any]
+
+    #: The path to the USB hub controlling the port, or None if unresolved.
+    _usb_hub_path: str | None
+
+    #: The port number on the hub controlling the device, or None if unresolved.
+    _usb_port_num: str | None
+
+    #: A flag indicating whether to raise exceptions if power switching is unavailable.
     _usb_power_required: bool
 
-    #: True if uhubctl can control the port.
+    #: A flag indicating whether ``uhubctl`` power control is available on this port.
     usb_power_available: bool
 
-    def __init__(self, device: str | dict, required: bool = False) -> None:
-        """Provides methods to control USB power for a single device/port.
+    def __init__(self, device: str | dict[str, Any], required: bool = False) -> None:
+        """Initialize the USB power control for a single device or port.
 
-        Attempts to resolve the device identifier (string or dict) to a hub path and
-        port number. Then verify if ``uhubctl`` command line utility is available and
-        whether the port supports power switching
+        Resolve the device identifier to a hub path and port number, then check
+        whether ``uhubctl`` is available and supports power switching on this
+        port.
 
         Args:
-            device (str|dict): Device identifier. Can be:
-
-                - dict with {"hub_path", "port_num"} from uhubctl
-                - dict with {"bus", "device"} from lsusb
-                - TTY like "/dev/ttyUSB0" or "ttyUSB0"
-                - serial ID substring
-
-            required (bool): If True, raises RuntimeError when power switching is
-                unavailable or device canot be uniquely identified.
-                If False. only warnings are issued.
+            device: The device identifier. Can be a dictionary containing keys
+                ``hub_path`` and ``port_num``, a dictionary containing keys
+                ``bus`` and ``device``, a TTY path (e.g., ``/dev/ttyUSB0``),
+                or a serial ID.
+            required: A flag indicating whether to raise a RuntimeError when
+                power switching is unavailable or when the device cannot be
+                uniquely identified. Defaults to False.
 
         Raises:
-            RuntimeError: If power switching is unavailable but required.
+            RuntimeError: If power switching is unavailable or unresolved,
+                and required is True.
         """
+        self._usb_power_device_identifier = device
         self._usb_power_required = required
+        self._usb_hub_path = None
+        self._usb_port_num = None
 
         # Find _usb_hub_path and _usb_port_num based on different descriptors
         try:
@@ -80,9 +127,8 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
                     )
 
             elif isinstance(device, str):
-                # Devfs path
-                # TODO: also detect /dev/serial/by-id
-                if device.startswith("/dev/tty"):
+                # Devfs path (handles /dev/tty*, /dev/bus/usb/*, /dev/serial/by-id/*)
+                if device.startswith("/dev/"):
                     self._usb_hub_path, self._usb_port_num = (
                         find_usb_port_by_devfs_path(device)
                     )
@@ -101,10 +147,8 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
             msg_detail = f"Details: {e}"
 
             if required:
-                # raise exception with full details
                 raise RuntimeError(f"{msg_main}\n    {msg_detail}") from e
             else:
-                # A single call with an embedded newline and indentation
                 logging.warning(f"{msg_main}\n    {msg_detail}")
 
         if self._uhubctl_available() and self._uhubctl_supports_power_switching():
@@ -118,73 +162,160 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
                     " does not support power control or uhubctl is not available."
                 )
 
-    def usb_power_off(self) -> None:
-        """Turn off power to the USB port via uhubctl."""
-        if not self.usb_power_available:
-            logging.warning("USB power switching is not available for this device.")
-
-        subprocess.run(
-            [
-                "uhubctl",
-                "-l",
-                str(self._usb_hub_path),
-                "-p",
-                str(self._usb_port_num),
-                "-a",
-                "off",
-            ],
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-
     def usb_power_on(self) -> None:
-        """Turn on power to the USB port via uhubctl."""
+        """Turn on power to the USB port via ``uhubctl``."""
         if not self.usb_power_available:
             logging.warning("USB power switching is not available for this device.")
+            return
 
-        subprocess.run(
-            [
-                "uhubctl",
-                "-l",
-                str(self._usb_hub_path),
-                "-p",
-                str(self._usb_port_num),
-                "-a",
-                "on",
-            ],
-            text=True,
-            capture_output=True,
-            check=True,
-        )
+        if self._usb_hub_path is not None and self._usb_port_num is not None:
+            self._run_uhubctl(
+                [
+                    "-l",
+                    str(self._usb_hub_path),
+                    "-p",
+                    str(self._usb_port_num),
+                    "-a",
+                    "on",
+                ]
+            )
 
-    def usb_power_cycle(self) -> None:
-        """Power cycle the USB port via uhubctl."""
+    def usb_power_off(self) -> None:
+        """Turn off power to the USB port via ``uhubctl``."""
+        if not self.usb_power_available:
+            logging.warning("USB power switching is not available for this device.")
+            return
+
+        if self._usb_hub_path is not None and self._usb_port_num is not None:
+            self._run_uhubctl(
+                [
+                    "-l",
+                    str(self._usb_hub_path),
+                    "-p",
+                    str(self._usb_port_num),
+                    "-a",
+                    "off",
+                ]
+            )
+
+    def usb_power_cycle(self, delay: float = 1.0) -> None:
+        """Power cycle the USB port via ``uhubctl``.
+
+        Args:
+            delay: The time to wait in seconds before powering back on.
+                Defaults to 1.0.
+        """
         if not self.usb_power_available:
             logging.warning("USB power switching not available.")
             return
 
-        subprocess.run(
-            [
-                "uhubctl",
-                "-l",
-                str(self._usb_hub_path),
-                "-p",
-                str(self._usb_port_num),
-                "-a",
-                "cycle",
-            ],
+        if self._usb_hub_path is not None and self._usb_port_num is not None:
+            self._run_uhubctl(
+                [
+                    "-l",
+                    str(self._usb_hub_path),
+                    "-p",
+                    str(self._usb_port_num),
+                    "-a",
+                    "cycle",
+                    "-d",
+                    str(delay),
+                ]
+            )
+
+    @property
+    def usb_is_on(self) -> bool | None:
+        """The current power state of the USB port.
+
+        Returns:
+            True if the port is currently powered, False if not, or None if the
+            power state cannot be determined or switching is unavailable.
+        """
+        if (
+            not self.usb_power_available
+            or self._usb_hub_path is None
+            or self._usb_port_num is None
+        ):
+            return None
+
+        try:
+            result = self._run_uhubctl(["-l", str(self._usb_hub_path)])
+        except subprocess.CalledProcessError as e:
+            logging.warning(f"Failed to read USB power state: {e.stderr}")
+            return None
+
+        # Parse output:
+        #   "Port 2: 0503 power highspeed enable connect" vs "Port 2: 0000 off"
+        for line in result.stdout.splitlines():
+            m = re.match(rf"\s*Port\s+{self._usb_port_num}:\s+(.*)", line)
+            if m:
+                status = m.group(1)
+                return "power" in status
+
+        return None
+
+    @usb_is_on.setter
+    def usb_is_on(self, value: bool) -> None:
+        if value:
+            self.usb_power_on()
+        else:
+            self.usb_power_off()
+
+    # ---------------------------------------------------------------------------- #
+    #                     Override default power_switch methods                    #
+    # ---------------------------------------------------------------------------- #
+    @override
+    def power_on(self) -> None:
+        self.usb_power_on()
+
+    @override
+    def power_off(self) -> None:
+        self.usb_power_off()
+
+    @override
+    def power_cycle(self, delay: float = 1.0) -> None:
+        self.usb_power_cycle(delay)
+
+    @property
+    @override
+    def is_on(self) -> bool | None:
+        return self.usb_is_on
+
+    @is_on.setter
+    def is_on(self, value: bool) -> None:
+        if value:
+            self.power_on()
+        else:
+            self.power_off()
+
+    # ---------------------------------------------------------------------------- #
+    #                                Private helpers                               #
+    # ---------------------------------------------------------------------------- #
+    def _run_uhubctl(self, args: list[str]) -> subprocess.CompletedProcess:
+        """Execute ``uhubctl`` with the specified arguments.
+
+        Args:
+            args: The list of arguments to pass to ``uhubctl``.
+
+        Returns:
+            The completed process execution result.
+
+        Raises:
+            subprocess.CalledProcessError: If the command execution fails.
+        """
+        return subprocess.run(
+            ["uhubctl"] + args,
             text=True,
             capture_output=True,
             check=True,
         )
 
     def _uhubctl_available(self) -> bool:
-        """Check if `uhubctl` is installed and accessible.
+        """Verify if ``uhubctl`` is installed and accessible.
 
         Returns:
-            bool: True if uhubctl is installed and user has permissions.
-                Otherwise False.
+            True if ``uhubctl`` is installed and accessible with correct
+            permissions, False otherwise.
         """
         # Check if uhubctl is installed
         if shutil.which("uhubctl") is None:
@@ -196,7 +327,7 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
 
         # Check if user has permissions (try listing hubs)
         try:
-            subprocess.run(["uhubctl"], text=True, capture_output=True, check=True)
+            self._run_uhubctl([])
             return True  # Success, permissions ok
         except subprocess.CalledProcessError as e:
             if "There were permission problems while accessing USB." in e.stderr:
@@ -207,25 +338,20 @@ class USBPower:  # noqa: D101 (undocumented-public-class)
             return False
 
     def _uhubctl_supports_power_switching(self) -> bool:
-        """Check if the USB port supports per-port power switching.
+        """Determine if the USB port supports per-port power switching.
 
         Returns:
-            bool: True if the port supports switching, False otherwise.
+            True if the port supports power switching, False otherwise.
         """
         # Ensure _usb_hub_path and _usb_port_num are defined
-        if not hasattr(self, "_usb_hub_path") or not hasattr(self, "_usb_port_num"):
+        if self._usb_hub_path is None or self._usb_port_num is None:
             logging.warning(
                 "USB hub path and port number not set, cannot check power switching"
             )
             return False
 
         try:
-            result = subprocess.run(
-                ["uhubctl", "-l", self._usb_hub_path],
-                text=True,
-                capture_output=True,
-                check=True,
-            )
+            result = self._run_uhubctl(["-l", self._usb_hub_path])
         except subprocess.CalledProcessError as e:
             # If uhubctl fails, assume power switching is not available
             logging.warning(

@@ -53,6 +53,7 @@ select = [
 ignore = [
     "ANN401", # "Checks that function arguments are annotated with a more specific type than Any."
     "DOC501", # "Checks for function docstrings that do not document all explicitly raised exceptions."
+    "DOC502", # "Checks for function docstrings that state that exceptions could be raised even though they are not directly raised in the function body. Required because exceptions of property setters are documented in property getters."
 ]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.

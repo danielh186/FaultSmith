@@ -8,7 +8,7 @@ listings, and parser states) into structured Python objects.
 """
 
 from dataclasses import dataclass, field
-from typing import Final, Optional
+from typing import Final
 
 
 @dataclass
@@ -16,34 +16,34 @@ class GRBLStatus:
     """Data structure representing the real-time status of the GRBL controller."""
 
     #: Machine position coordinates [X, Y, Z].
-    mpos: Optional[list[float]] = None
+    mpos: list[float] | None = None
 
     #: Work coordinate offset coordinates [X, Y, Z].
-    wco: Optional[list[float]] = None
+    wco: list[float] | None = None
 
     #: Current operational state (e.g., 'Idle', 'Run', 'Hold', 'Alarm').
-    state: Optional[str] = None
+    state: str | None = None
 
     #: Number of blocks available in the planner buffer.
-    planner_buffer_available: Optional[int] = None
+    planner_buffer_available: int | None = None
 
     #: Number of bytes available in the serial receive buffer.
-    rx_buffer_available: Optional[int] = None
+    rx_buffer_available: int | None = None
 
     #: Current actual feed rate.
-    current_feedrate: Optional[float] = None
+    current_feedrate: float | None = None
 
     #: Current actual spindle speed.
-    current_spindle_speed: Optional[float] = None
+    current_spindle_speed: float | None = None
 
     #: Feed rate override percentage.
-    override_feed: Optional[int] = None
+    override_feed: int | None = None
 
     #: Rapid motion override percentage.
-    override_rapid: Optional[int] = None
+    override_rapid: int | None = None
 
     #: Spindle speed override percentage.
-    override_spindle: Optional[int] = None
+    override_spindle: int | None = None
 
 
 @dataclass
@@ -60,55 +60,55 @@ class GRBLParserState:
     """
 
     #: G-code Modal group 1 – Motion(``G0``, ``G1``, ``G2``, ``G3``, ``G38.x``, ``G80``)
-    motion_mode: Optional[str] = None
+    motion_mode: str | None = None
 
     #: G-code Modal group 2 – Plane selection (``G17``, ``G18``, ``G19``)
-    plane: Optional[str] = None
+    plane: str | None = None
 
     #: G-code Modal group 3 – Distance mode (``G90``, ``G91``)
-    distance_mode: Optional[str] = None
+    distance_mode: str | None = None
 
     #: G-code Modal group 4 – Arc distance mode (grblHAL) (``G91.1``)
-    arc_distance_mode: Optional[str] = None
+    arc_distance_mode: str | None = None
 
     #: G-code Modal group 5 – Feed-rate mode (``G93``, ``G94``, ``G95``)
-    feed_rate_mode: Optional[str] = None
+    feed_rate_mode: str | None = None
 
     #: G-code Modal group 6 – Units (``G20`` (inch) | ``G21`` (mm))
-    units: Optional[str] = None
+    units: str | None = None
 
     #: G-code Modal group 8 – Tool length offset (``G43``, ``G43.1``, ``G49``)
-    tool_length_offset: Optional[str] = None
+    tool_length_offset: str | None = None
 
     #: G-code Modal group 9 – Cutter radius compensation (``G40``, ``G41``, ``G42``)
-    cutter_comp: Optional[str] = None
+    cutter_comp: str | None = None
 
     #: G-code Modal group 10 - Return mode in canned cycles (``G98``, ``G99``)
-    canned_cycle_return_mode: Optional[str] = None
+    canned_cycle_return_mode: str | None = None
 
     #: G-code Modal group 11 - Scaling (``G50`` | ``G51``)
-    scaling_mode: Optional[str] = None
+    scaling_mode: str | None = None
 
     #: G-code Modal group 12 – Coordinate system (``G54`` … ``G59.3``)
-    coordinate_system: Optional[str] = None
+    coordinate_system: str | None = None
 
     #: M-code Modal group 4 – Stopping / program flow (``M0``, ``M1``, ``M2``, ``M30``)
-    program_mode: Optional[str] = None
+    program_mode: str | None = None
 
     #: M-code Modal group 7 – Spindle (``M3``, ``M4``, ``M5``)
-    spindle_mode: Optional[str] = None
+    spindle_mode: str | None = None
 
     #: M-code Modal group 8 – Coolant (``M7`` + ``M8`` can be active simultaneously)
     coolant: set[str] = field(default_factory=set)
 
     #: Current tool number (``T<n>``).
-    tool: Optional[int] = None
+    tool: int | None = None
 
     #: Current configured feedrate (``F<n>``).
-    feedrate: Optional[float] = None
+    feedrate: float | None = None
 
     #: Current configured spindle speed (``S<n>``).
-    spindle_speed: Optional[float] = None
+    spindle_speed: float | None = None
 
 
 @dataclass
@@ -122,63 +122,63 @@ class GRBLParameters:
     # Work Coordinate System offsets (G54-G59.3)
 
     #: Work Coordinate System setup 1 [X, Y, Z] (``G54``).
-    G54: Optional[list[float]] = None
+    G54: list[float] | None = None
 
     #: Work Coordinate System setup 2 [X, Y, Z] (``G55``).
-    G55: Optional[list[float]] = None
+    G55: list[float] | None = None
 
     #: Work Coordinate System setup 3 [X, Y, Z] (``G56``).
-    G56: Optional[list[float]] = None
+    G56: list[float] | None = None
 
     #: Work Coordinate System setup 4 [X, Y, Z] (``G57``).
-    G57: Optional[list[float]] = None
+    G57: list[float] | None = None
 
     #: Work Coordinate System setup 5 [X, Y, Z] (``G58``).
-    G58: Optional[list[float]] = None
+    G58: list[float] | None = None
 
     #: Work Coordinate System setup 6 [X, Y, Z] (``G59``).
-    G59: Optional[list[float]] = None
+    G59: list[float] | None = None
 
     #: Work Coordinate System setup 7 [X, Y, Z] (``G59.1``).
-    G59_1: Optional[list[float]] = None
+    G59_1: list[float] | None = None
 
     #: Work Coordinate System setup 8 [X, Y, Z] (``G59.2``).
-    G59_2: Optional[list[float]] = None
+    G59_2: list[float] | None = None
 
     #: Work Coordinate System setup 9 [X, Y, Z] (``G59.3``).
-    G59_3: Optional[list[float]] = None
+    G59_3: list[float] | None = None
 
     # Reference / offset parameters
 
     #: Coordinate offset for G28 reference position [X, Y, Z] (``G28``).
-    G28: Optional[list[float]] = None
+    G28: list[float] | None = None
 
     #: Coordinate offset for G30 reference position [X, Y, Z] (``G30``).
-    G30: Optional[list[float]] = None
+    G30: list[float] | None = None
 
     #: Coordinate offset for G92 coordinate system [X, Y, Z] (``G92``).
-    G92: Optional[list[float]] = None
+    G92: list[float] | None = None
 
     # Tool length offset
 
     #: Tool length offset. Often 3-axis [X, Y, Z] in grblHAL, or scalar in classic GRBL.
-    TLO: Optional[list[float]] = None
+    TLO: list[float] | None = None
 
     # Last probe position and success flag
 
     #: Last probe position coordinates [X, Y, Z].
-    PRB: Optional[list[float]] = None
+    PRB: list[float] | None = None
 
     #: True if the last probe operation was successful, False otherwise.
-    probe_success: Optional[bool] = None
+    probe_success: bool | None = None
 
     # Home position and valid flag
 
     #: Home position coordinates [X, Y, Z] (grblHAL specific).
-    HOME: Optional[list[float]] = None
+    HOME: list[float] | None = None
 
     #: True if the reported home position is valid, False otherwise.
-    home_valid: Optional[bool] = None
+    home_valid: bool | None = None
 
 
 # WCS G-codes indexed by coordinate_system number (0 = machine, 1-9 = WCS)
@@ -215,12 +215,11 @@ def parse_status_report(status_line: str) -> GRBLStatus:
       rapid motion,and spindle speed, in that order.
 
     Args:
-        status_line (str): Raw status report string from the controller.
+        status_line: Raw status report string from the controller.
             e.g.: ``<Idle|MPos:2.000,-3.000,0.000|Bf:100,1023|FS:0,0|Ov:100,100,100>``
 
     Returns:
-        GRBLStatus: Populated dataclass containing the parsed status,
-            or None if parsing fails.
+        Populated dataclass containing the parsed status.
 
     Raises:
         ValueError: If the status line is unexpectedly empty or malformed.
@@ -296,11 +295,11 @@ def parse_parameters(lines: list[str]) -> GRBLParameters:
     silently ignored.
 
     Args:
-        lines (list[str]): Response lines collected from the controller,
+        lines: Response lines collected from the controller,
             e.g. ``'[G54:0.000,0.000,0.000]', '[TLO:0.000]', ...]``.
 
     Returns:
-        GRBLParameters: Fully populated dataclass. Fields not present in
+        Fully populated dataclass. Fields not present in
         the response remain None.
     """
     params = GRBLParameters()
@@ -374,11 +373,11 @@ def parse_parser_state(line: str) -> GRBLParserState:
     =========== ===========================================================
 
     Args:
-        line (str): Raw bracketed line,
+        line: Raw bracketed line,
             e.g. ``[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]``.
 
     Returns:
-        GRBLParserState: Populated dataclass.
+        Populated dataclass.
 
     Raises:
         ValueError: If the line is not a valid ``[GC:...]`` response.

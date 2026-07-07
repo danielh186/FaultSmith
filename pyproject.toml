@@ -10,9 +10,11 @@ version_scheme = "no-guess-dev"
 
 [tool.pydoclint]
 style = "google"
-check-return-types = true
+check-return-types = false
 check-arg-order = true
-check-default-values = true
 allow-init-docstring = true
 should-document-private-class-attributes=true
 skip-checking-raises = true
+arg-type-hints-in-signature = true
+arg-type-hints-in-docstring = false
+check-class-attributes = false
