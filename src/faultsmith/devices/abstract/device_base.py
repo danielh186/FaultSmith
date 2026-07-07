@@ -38,6 +38,10 @@ class creation and applies the :func:`handle_device_errors` decorator to all met
 and properties (both public and private, excluding dunder methods other than
 ``__init__`` and the ``_handle_error`` method itself).
 
+To exempt a specific method from this automated error wrapping, you can decorate it
+with :func:`skip_error_handling`. This allows native exceptions to bubble up to the
+caller.
+
 If a decorated method raises an exception, the decorator intercepts it:
 
 1. It checks if the device has a custom ``_handle_error`` method.
@@ -229,6 +233,23 @@ def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
         return method(self, *args, **kwargs)
 
     return cast(Callable[..., T], wrapper)
+
+
+def skip_error_handling(method: Callable[..., T]) -> Callable[..., T]:
+    """Exempt a method from automated device error handling.
+
+    This decorator sets an internal flag on the method so that the
+    `Device` base class will not wrap it with `handle_device_errors`
+    during subclass initialization.
+
+    Args:
+        method: The method of a device class to decorate.
+
+    Returns:
+        The original method, marked to prevent automated error wrapping.
+    """
+    method._is_guarded = True  # type: ignore
+    return method
 
 
 class GuardedProperty(property):
@@ -530,6 +551,7 @@ class Device(ABC):
 # ---------------------------------------------------------------------------- #
 #                               Capability Mixins                              #
 # ---------------------------------------------------------------------------- #
+# TODO: who actually uses this??
 class Resettable(ABC):
     """Mixin for devices that support a hardware or software reset."""
 
@@ -539,6 +561,7 @@ class Resettable(ABC):
         pass
 
 
+# TODO: remove, update documentation, reference to USBPower etc.
 class Powerable(ABC):
     """Mixin for devices with controllable power states."""
 

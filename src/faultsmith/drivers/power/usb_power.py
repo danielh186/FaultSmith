@@ -35,6 +35,7 @@ import shutil
 import subprocess
 from typing import Any, override
 
+from ...devices.abstract.device_base import skip_error_handling
 from ..misc.usb_utils import (
     find_tty_by_id,
     find_usb_port_by_busdev,
@@ -291,7 +292,8 @@ class USBPower(PowerSwitch):
     # ---------------------------------------------------------------------------- #
     #                                Private helpers                               #
     # ---------------------------------------------------------------------------- #
-    def _run_uhubctl(self, args: list[str]) -> subprocess.CompletedProcess:
+    @skip_error_handling
+    def _run_uhubctl(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         """Execute ``uhubctl`` with the specified arguments.
 
         Args:
@@ -329,12 +331,12 @@ class USBPower(PowerSwitch):
         try:
             self._run_uhubctl([])
             return True  # Success, permissions ok
-        except Exception:
-            logging.warning(
-                "Cannot access USB via uhubctl\n"
-                "Does your user have the correct permissions?\n"
-                "see: https://github.com/mvp/uhubctl#linux-usb-permissions"
-            )
+        except subprocess.CalledProcessError as e:
+            if "There were permission problems while accessing USB." in e.stderr:
+                logging.warning(
+                    "Cannot access USB via uhubctl. Does your user have the correct permissions?\n"
+                    "    see: https://github.com/mvp/uhubctl#linux-usb-permissions"
+                )
             return False
 
     def _uhubctl_supports_power_switching(self) -> bool:
