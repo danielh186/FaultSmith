@@ -26,7 +26,7 @@ T = TypeVar("T")
 
 
 def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
-    """Enforce that the driver is connected before calling the decorated method.
+    """Enforsce that the driver is connected before calling the decorated method.
 
     :meta private:
 
@@ -97,7 +97,7 @@ class OpenOCD:
 
             .. code-block:: python
 
-                driver = OpenOCD(openocd_cmd=["openocd", "-f", "board/stm32f4discovery.cfg"])
+                driver = OpenOCD(openocd_cmd=["openocd", "-f", "board/stm32f4.cfg"])
                 driver.connect()
 
             Start OpenOCD using a shell command string (e.g., for ESP-IDF):
