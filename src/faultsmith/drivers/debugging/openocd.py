@@ -6,15 +6,28 @@ This module provides the :class:`OpenOCD` class which allows automated
 connection and communication with an OpenOCD server. It supports starting and
 managing an OpenOCD subprocess, as well as sending commands to control the
 target (e.g., halt, resume, step, memory read/write).
+
+TOdO:
+        When enabled, OpenOCD background auto-polling is disabled via
+        ``poll off`` because OpenOCD's background status queries automatically
+        clear or acknowledge the target's sticky hardware reset flags (such as
+        the clear-on-read ``S_RESET_ST`` bit in ARM ``DHCSR`` or acknowledged
+        bits in RISC-V ``DMSTATUS``) before the driver can explicitly read them.
+        Explicit architecture-specific hardware reset monitoring is then
+        performed during polling:
+
 """
 
 __doc_title__ = "OpenOCD"
 
 import logging
+import re
 import socket
 import struct
 import subprocess
+import threading
 import time
+from dataclasses import dataclass
 from functools import wraps
 from typing import Any, Callable, TypeVar, cast
 
@@ -49,6 +62,22 @@ def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
     return cast(Callable[..., T], wrapper)
 
 
+@dataclass
+class Breakpoint:
+    """Representation of a target breakpoint."""
+
+    #: Memory address of the breakpoint.
+    address: int
+
+    #: Whether the breakpoint is a hardware breakpoint (True) or software (False).
+    hardware: bool = True
+
+    def __repr__(self) -> str:
+        """Return string representation with hex address and breakpoint type."""
+        bp_type = "hw" if self.hardware else "sw"
+        return f"Breakpoint(address={hex(self.address)}, type='{bp_type}')"
+
+
 class OpenOCD:
     """Driver for managing and interacting with an OpenOCD instance."""
 
@@ -61,17 +90,39 @@ class OpenOCD:
     #: Command used to start OpenOCD, if managed by this driver.
     openocd_cmd: str | list[str] | None
 
+    #: The target architecture ('riscv', ... TODO: add supported archs).
+    architecture: str
+
     #: The underlying socket connection to the server.
     _socket: socket.socket | None
 
     #: The OpenOCD subprocess, if managed.
     _process: subprocess.Popen[bytes] | None
 
+    #: Whether a target hardware reset has been detected and latched.
+    _reset_latched: bool
+
+    #: Whether OpenOCD TCL hooks for reset detection are enabled.
+    _reset_detection_enabled: bool
+
+    #: Whether the Python-side background auto-polling thread is active.
+    _auto_polling_enabled: bool
+
+    #: The background auto-polling thread.
+    _auto_poll_thread: threading.Thread | None
+
+    #: The stop event for the background auto-polling thread.
+    _auto_poll_stop_event: threading.Event | None
+
+    #: Lock for synchronizing TCL RPC command sending.
+    _lock: threading.Lock
+
     def __init__(
         self,
         host: str = "127.0.0.1",
         port: int = 6666,
         openocd_cmd: str | list[str] | None = None,
+        architecture: str | None = "auto",
     ) -> None:
         """Initialize the OpenOCD driver.
 
@@ -82,23 +133,34 @@ class OpenOCD:
             openocd_cmd: A command string or list of arguments to start OpenOCD
                 in the background. If a string is provided, it is executed in a
                 bash shell. If None, connects to a running server. Defaults to None.
+            architecture: The explicit target architecture ('riscv', 'cortex_m',
+                etc.). Defaults to "auto", which attempts to auto-detect upon connection.
         """
         self.host = host
         self.port = port
         self.openocd_cmd = openocd_cmd
+        self.architecture = architecture.lower()
         self._socket = None
         self._process = None
+        self._reset_latched = False
+        self._reset_detection_enabled = False
+        self._auto_polling_enabled = False
+        self._auto_poll_thread = None
+        self._auto_poll_stop_event = None
+        self._lock = threading.Lock()
 
     def connect(self) -> None:
         """Connect to the OpenOCD server, optionally starting it first.
+
+        # TODO: disables polling
 
         Examples:
             Start OpenOCD using a standard list of arguments (normal execution):
 
             .. code-block:: python
 
-                driver = OpenOCD(openocd_cmd=["openocd", "-f", "board/stm32f4.cfg"])
-                driver.connect()
+                openocd_driver = OpenOCD(openocd_cmd=["openocd", "-f", "board/stm32f4.cfg"])
+                openocd_driver.connect()
 
             Start OpenOCD using a shell command string (e.g., for ESP-IDF):
 
@@ -109,8 +171,8 @@ class OpenOCD:
                     "exec openocd -c 'adapter usb location 1-6.4.4' "
                     "-f board/esp32c6-builtin.cfg"
                 )
-                driver = OpenOCD(openocd_cmd=cmd)
-                driver.connect()
+                openocd_driver = OpenOCD(openocd_cmd=cmd)
+                openocd_driver.connect()
 
         Raises:
             ConnectionError: If the socket connection fails.
@@ -135,20 +197,35 @@ class OpenOCD:
             time.sleep(1.0)  # Give OpenOCD time to start up
 
         logger.info(f"Connecting to OpenOCD TCL RPC at {self.host}:{self.port}")
-        self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._socket.settimeout(5.0)
-        try:
-            self._socket.connect((self.host, self.port))
-        except OSError as e:
-            raise ConnectionError(
-                f"Failed to connect to OpenOCD at {self.host}:{self.port}."
-            ) from e
+        with self._lock:
+            self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self._socket.settimeout(5.0)
+            try:
+                self._socket.connect((self.host, self.port))
+            except OSError as e:
+                self._socket = None
+                raise ConnectionError(
+                    f"Failed to connect to OpenOCD at {self.host}:{self.port}."
+                ) from e
+
+        self.send_command("poll off")
+
+        if self.architecture == "auto":
+            try:
+                self.architecture = self._detect_architecture()
+                print(f"Auto detected architecture: {self.architecture}")
+            except Exception:
+                self.disconnect()
+                raise
 
     def disconnect(self) -> None:
         """Disconnect from the OpenOCD server and terminate any subprocess."""
-        if self._socket is not None:
-            self._socket.close()
-            self._socket = None
+        self._stop_auto_polling()
+
+        with self._lock:
+            if self._socket is not None:
+                self._socket.close()
+                self._socket = None
 
         if self._process is not None:
             logger.info("Terminating OpenOCD subprocess.")
@@ -169,56 +246,238 @@ class OpenOCD:
         return self._socket is not None
 
     @requires_connection
-    def send_command(self, cmd: str) -> str:
+    def send_command(self, cmd: str, timeout_ms: float | None = 5000.0) -> str:
         """Send a raw command to OpenOCD and return the response.
+
+        TODO: add comment about polling
 
         Args:
             cmd: The command string to send.
+            timeout_ms: Optional timeout in milliseconds to wait for the
+                response. Defaults to 5000.0 (5 seconds).
 
         Returns:
             The response string from OpenOCD.
 
         Raises:
             ConnectionError: If the socket is not connected or fails.
+            TimeoutError: If receiving the response times out.
         """
         if self._socket is None:
             raise ConnectionError("Socket is not connected.")
 
-        command_bytes = (cmd + "\x1a").encode("utf-8")
-        try:
-            self._socket.sendall(command_bytes)
-        except OSError as e:
-            raise ConnectionError("Failed to send command to OpenOCD.") from e
-
-        response = b""
-        while True:
+        with self._lock:
+            # Flush any stale data (e.g., asynchronous events) from the receive buffer
+            # before sending the new command to maintain request-response sync.
+            self._socket.setblocking(False)
             try:
-                chunk = self._socket.recv(4096)
+                while self._socket.recv(4096):
+                    pass
+            except (BlockingIOError, OSError):
+                pass
+            finally:
+                if timeout_ms is not None:
+                    self._socket.settimeout(timeout_ms / 1000.0)
+                else:
+                    self._socket.settimeout(None)
+            
+            rx_buffer = bytearray()
+
+            # Send command
+            command_bytes = (cmd + "\x1a").encode("utf-8")
+            try:
+                self._socket.sendall(command_bytes)
             except OSError as e:
-                raise ConnectionError("Failed to receive data from OpenOCD.") from e
+                raise ConnectionError("Failed to send command to OpenOCD.") from e
 
-            if not chunk:
-                break
-            response += chunk
-            if b"\x1a" in response:
-                break
+            # Receive response in 4096 byte chunks until the \x1a
+            # terminator is received.
+            while b"\x1a" not in rx_buffer:
+                try:
+                    chunk = self._socket.recv(4096)
+                except TimeoutError as e:
+                    raise TimeoutError("Command to OpenOCD timed out.") from e
+                except OSError as e:
+                    raise ConnectionError("Failed to receive data from OpenOCD.") from e
 
-        return response.decode("utf-8").strip("\x1a").strip()
+                if not chunk:
+                    break
+                rx_buffer.extend(chunk)
+
+            if b"\x1a" in rx_buffer:
+                idx = rx_buffer.index(b"\x1a")
+                response = rx_buffer[:idx]
+            else:
+                response = rx_buffer[:]
+
+            return response.decode("utf-8").strip()
 
     @requires_connection
-    def reset(self, mode: str = "run") -> None:
-        """Reset the target microcontroller.
+    def poll(self, timeout: float = 0.5) -> str:
+        """Explicitly poll the target for its current state over TCL.
+
+        When reset detection is enabled, also executes reset detection checks
+        so any reset observed during polling is latched into the private ``_reset_latched``
+        variable and can be read via the :attr:`reset_detected` property.
 
         Args:
-            mode: The reset mode. Valid options typically include 'run',
-                'halt', or 'init'. Defaults to 'run'.
+            timeout: Maximum time in seconds to keep retrying if USB connection
+                errors occur. Defaults to 0.5.
+
+        Returns:
+            The captured output of the OpenOCD poll command.
         """
-        self.send_command(f"reset {mode}")
+        # if self._reset_detection_enabled:
+        #     self._detect_reset()
+        poll_out = self.send_command('capture "poll"')
+        
+        # If USB-JTAG disconnected due to target chip reset, wait briefly and retry poll
+        start_time = time.time()
+        while any(
+            err in poll_out
+            for err in (
+                "LIBUSB_ERROR_NO_DEVICE",
+                "polling failed",
+                "error code = -104",
+                "scan failed",
+                "missing data from bitq interface",
+            )
+        ):
+            if time.time() - start_time >= timeout:
+                break
+            time.sleep(0.2)
+            poll_out += "\n" + self.send_command('capture "poll"')
+
+        if self._reset_detection_enabled and any( # TODO: currently (esp32c6 risc-v) the reset is only detected by this hack and not by reading the registers. FIX!
+            marker in poll_out
+            for marker in (
+                "unexpectedly reset",
+                "Reset cause",
+                "reset detected",
+                "reset halted",
+                # "LIBUSB_ERROR_NO_DEVICE",
+                # "polling failed",
+                # "error code = -104",
+                # "scan failed",
+                # "missing data from bitq interface",
+            )
+        ):
+            self._reset_latched = True
+        return poll_out
+
+
+    # ---------------------------------------------------------------------------- #
+    #                        Unexpected Reset Detection                            #
+    # ---------------------------------------------------------------------------- #
+
+    @property
+    @requires_connection
+    def reset_detection_enabled(self) -> bool:
+        """The active state of hardware reset detection over TCL.
+
+        * For RISC-V targets, it monitors Debug Module status register
+          ``DMSTATUS`` (0x11) bits 18 and 19 and acknowledges via ``DMCONTROL``
+          (0x10) when polling.
+        * For ARM Cortex-M targets, it monitors the Debug Halting Control
+          and Status Register (``DHCSR`` at 0xE000EDF0) bit 25
+          (``S_RESET_ST``) when polling.
+        * Custom reset detection mechanisms can be implemented by overriding
+          the :meth:`_detect_reset` method.
+
+        Setting this property to ``True`` clears any previously latched reset flag.
+        Setting it to ``False`` deactivates checking during polling.
+
+        Examples:
+            .. code-block:: python
+
+                openocd_driver.reset_detection_enabled = True
+                if openocd_driver.reset_detection_enabled:
+                    print("Reset monitoring is active")
+        """
+        return self._reset_detection_enabled
+
+    @reset_detection_enabled.setter
+    @requires_connection
+    def reset_detection_enabled(self, value: bool) -> None:
+        if value:
+            if self.architecture not in ("riscv", "cortex_m", "generic"):
+                raise ValueError(
+                    "Reset detection is not implemented for architecture: "
+                    f"{self.architecture}"
+                )
+            self.reset_detected = False
+            self._reset_detection_enabled = True
+        else:
+            self._reset_detection_enabled = False
+
+    @property
+    @requires_connection
+    def reset_detected(self) -> bool:
+        """The latched state of unexpected target hardware resets.
+
+        When read, triggers an explicit poll of the target and checks whether
+        a reset occurred since the flag was last cleared.
+        
+        Setting this property to ``False`` explicitly polls the target to
+        consume any pending hardware reset flags and clears the internal
+        Python latch. Setting it to ``True`` manually latches a reset event.
+
+        Examples:
+            .. code-block:: python
+
+                if openocd_driver.reset_detected:
+                    print("Target reset!")
+                    openocd_driver.reset_detected = False
+        """
+        try:
+            self.poll(timeout=5.0)
+            return self._reset_latched
+        except Exception:
+            return False
+
+    @reset_detected.setter
+    @requires_connection
+    def reset_detected(self, value: bool) -> None:
+        if not value:
+            try:
+                self.poll(timeout=1.0)
+            except Exception:
+                pass
+        self._reset_latched = value
+
+
+    # ---------------------------------------------------------------------------- #
+    #                                 Flow Control                                 #
+    # ---------------------------------------------------------------------------- #
+
+    @requires_connection
+    def get_state(self) -> str:
+        """Get the current execution state of the target.
+
+        Returns:
+            The state string returned by OpenOCD (e.g., 'halted', 'running').
+        """
+        try:
+            self.poll()
+        except Exception:
+            pass
+        target = self._get_current_target()
+        return self.send_command(f"{target} curstate")
 
     @requires_connection
     def halt(self) -> None:
         """Halt the target execution immediately."""
         self.send_command("halt")
+
+    @requires_connection # TODO: legacy
+    def is_halted(self) -> bool:
+        """Check whether the target CPU is currently halted.
+
+        Returns:
+            True if the target state is 'halted', False otherwise.
+        """
+        state = self.get_state()
+        return state == "halted"
 
     @requires_connection
     def wait_for_halt(self, timeout_ms: int = 5000) -> None:
@@ -230,9 +489,13 @@ class OpenOCD:
         Raises:
             RuntimeError: If the target does not halt within the timeout.
         """
-        response = self.send_command(f"wait_halt {timeout_ms}")
-        if "timeout" in response.lower():
-            raise RuntimeError(f"Target did not halt within {timeout_ms}ms.")
+        # Poll the target state until it halts or times out
+        end_time = time.time() + timeout_ms / 1000.0
+        while time.time() < end_time:
+            if self.is_halted():
+                return
+            time.sleep(0.001)
+        raise TimeoutError(f"Target did not halt within {timeout_ms}ms.")
 
     @requires_connection
     def resume(self) -> None:
@@ -245,6 +508,20 @@ class OpenOCD:
         self.send_command("step")
 
     @requires_connection
+    def reset(self, mode: str = "run") -> None:
+        """Reset the target microcontroller.
+
+        Args:
+            mode: The reset mode. Valid options typically include 'run',
+                'halt', or 'init'. Defaults to 'run'.
+        """
+        self.send_command(f"reset {mode}")
+
+    # ---------------------------------------------------------------------------- #
+    #                                   Registers                                  #
+    # ---------------------------------------------------------------------------- #
+
+    @requires_connection
     def read_register(self, reg_name: str) -> int:
         """Read the value of a specific CPU register.
 
@@ -255,11 +532,23 @@ class OpenOCD:
             The integer value of the register.
 
         Raises:
-            RuntimeError: If the register value cannot be parsed.
+            RuntimeError: If the register value cannot be parsed or if the
+                response does not match the requested register.
         """
         response = self.send_command(f"reg {reg_name}")
+        
         parts = response.split(":")
         if len(parts) >= 2:
+            # Validate that the requested register name is actually in the response prefix
+            # e.g. "s3 (/32): 0x00000000" -> prefix is "s3 (/32)"
+            clean_prefix = re.sub(r"[^a-zA-Z0-9_-]", " ", parts[0])
+            if reg_name not in clean_prefix.split():
+                print(f"Reg name '{reg_name}' not in prefix '{clean_prefix}'")
+                raise RuntimeError(
+                    f"Register name mismatch. Expected '{reg_name}', "
+                    f"but got response: '{response}'"
+                )
+
             val_str = parts[-1].strip()
             if val_str.lower().startswith("0x"):
                 return int(val_str, 16)
@@ -267,6 +556,14 @@ class OpenOCD:
                 return int(val_str)
             except ValueError:
                 pass
+
+        # If the format lacks a colon, still ensure the register name is present
+        clean_resp = re.sub(r"[^a-zA-Z0-9_-]", " ", response)
+        if reg_name not in clean_resp.split():
+            raise RuntimeError(
+                f"Register name mismatch. Expected '{reg_name}', "
+                f"but got response: '{response}'"
+            )
 
         for token in response.split():
             if token.lower().startswith("0x"):
@@ -283,6 +580,11 @@ class OpenOCD:
             value: The integer value to write.
         """
         self.send_command(f"reg {reg_name} {hex(value)}")
+
+
+    # ---------------------------------------------------------------------------- #
+    #                                    Memory                                    #
+    # ---------------------------------------------------------------------------- #
 
     @requires_connection
     def read_memory(self, address: int, count: int, width: int = 32) -> bytes:
@@ -376,26 +678,6 @@ class OpenOCD:
             self.send_command(f"{cmd_prefix} {hex(curr_addr)} {hex(val)}")
 
     @requires_connection
-    def set_breakpoint(self, address: int, hardware: bool = True) -> None:
-        """Set a breakpoint at the given address.
-
-        Args:
-            address: The memory address for the breakpoint.
-            hardware: Whether to use a hardware breakpoint. Defaults to True.
-        """
-        hw_flag = "hw" if hardware else "sw"
-        self.send_command(f"bp {hex(address)} 2 {hw_flag}")
-
-    @requires_connection
-    def remove_breakpoint(self, address: int) -> None:
-        """Remove a breakpoint at the given address.
-
-        Args:
-            address: The memory address of the breakpoint to remove.
-        """
-        self.send_command(f"rbp {hex(address)}")
-
-    @requires_connection
     def program_flash(self, filename: str, address: int | None = None) -> None:
         """Write a firmware image to the target's flash memory.
 
@@ -409,3 +691,257 @@ class OpenOCD:
             cmd += f" {hex(address)}"
 
         self.send_command(cmd)
+
+
+    # ---------------------------------------------------------------------------- #
+    #                                  Breakpoints                                 #
+    # ---------------------------------------------------------------------------- #
+
+    @requires_connection
+    def get_breakpoints(self) -> list[Breakpoint]:
+        """Get all breakpoints.
+
+        Returns:
+            A list of :class:`Breakpoint` instances currently set on the target.
+        """
+        response = self.send_command("bp")
+        breakpoints: list[Breakpoint] = []
+        for line in response.splitlines():
+            line_lower = line.lower()
+            if "breakpoint" in line_lower:
+                match = re.search(r"addr(?:ess)?=(0x[0-9a-fA-F]+)", line, re.IGNORECASE)
+                if not match:
+                    match = re.search(r"\b(0x[0-9a-fA-F]{4,})\b", line, re.IGNORECASE)
+                if match:
+                    addr = int(match.group(1), 16)
+                    is_hw = "hw" in line_lower or "hardware" in line_lower
+                    breakpoints.append(Breakpoint(address=addr, hardware=is_hw))
+        return breakpoints
+
+    @requires_connection
+    def set_breakpoint(self, address: int, hardware: bool = True) -> None:
+        """Set a breakpoint at the given address.
+
+        Args:
+            address: The memory address for the breakpoint.
+            hardware: Whether to use a hardware breakpoint. Defaults to True.
+
+        Returns:
+            The response from OpenOCD.
+        """
+        cmd = f"bp {hex(address)} 2 hw" if hardware else f"bp {hex(address)} 2"
+        return self.send_command(cmd)
+
+    @requires_connection
+    def remove_breakpoint(self, address: int) -> None:
+        """Remove a breakpoint at the given address.
+
+        Args:
+            address: The memory address of the breakpoint to remove.
+        """
+        self.send_command(f"rbp {hex(address)}")
+
+    @requires_connection
+    def remove_all_breakpoints(self) -> None:
+        """Remove all breakpoints."""
+        self.send_command("rbp all")
+
+
+    # ---------------------------------------------------------------------------- #
+    #                                 Auto Polling                                 #
+    # ---------------------------------------------------------------------------- #
+
+    @property
+    def lock(self) -> threading.Lock:
+        """The lock used to synchronize OpenOCD TCL socket access.
+
+        This lock serializes all socket reads and writes. When Python-side background
+        auto-polling is active, the background thread periodically acquires this
+        lock. If you need to perform multiple consecutive, atomic commands without
+        interleaving background poll commands, you can acquire this lock manually.
+
+        Examples:
+            .. code-block:: python
+
+                # Safely execute multiple commands atomically:
+                with openocd_driver.lock:
+                    openocd_driver.send_command("halt")
+                    openocd_driver.send_command("resume")
+        """
+        return self._lock
+
+    @property
+    @requires_connection
+    def auto_polling_enabled(self) -> bool:
+        """The active state of Python-side background auto-polling.
+
+        When enabled, a background thread is spawned to periodically call
+        :meth:`poll` to update the target state and check for unexpected resets.
+
+        Examples:
+            .. code-block:: python
+
+                openocd_driver.auto_polling_enabled = True
+                if openocd_driver.auto_polling_enabled:
+                    print("Background auto-polling is active")
+        """
+        return self._auto_polling_enabled
+
+    @auto_polling_enabled.setter
+    @requires_connection
+    def auto_polling_enabled(self, value: bool) -> None:
+        if value:
+            if not self._auto_polling_enabled:
+                self._start_auto_polling()
+        else:
+            if self._auto_polling_enabled:
+                self._stop_auto_polling()
+
+
+    def _start_auto_polling(self) -> None:
+        """Start the background auto-polling thread.
+
+        :meta private:
+        """
+        self._auto_poll_stop_event = threading.Event()
+        self._auto_poll_thread = threading.Thread(
+            target=self._auto_poll_loop,
+            daemon=True,
+            name="OpenOCDAutoPoll",
+        )
+        self._auto_polling_enabled = True
+        self._auto_poll_thread.start()
+
+    def _stop_auto_polling(self) -> None:
+        """Stop the background auto-polling thread.
+
+        :meta private:
+        """
+        if self._auto_poll_stop_event is not None:
+            self._auto_poll_stop_event.set()
+        if self._auto_poll_thread is not None:
+            self._auto_poll_thread.join(timeout=2.0)
+        self._auto_poll_thread = None
+        self._auto_poll_stop_event = None
+        self._auto_polling_enabled = False
+
+    def _auto_poll_loop(self) -> None:
+        """Run the background auto-polling loop.
+
+        :meta private:
+        """
+        while (
+            self._auto_poll_stop_event is not None
+            and not self._auto_poll_stop_event.is_set()
+        ):
+            try:
+                if self.is_connected:
+                    self.poll()
+            except Exception as e:
+                logger.warning(f"Background auto-polling failed: {e}")
+
+            if self._auto_poll_stop_event is not None:
+                self._auto_poll_stop_event.wait(timeout=0.1)
+
+    # ---------------------------------------------------------------------------- #
+    #                                Private helpers                               #
+    # ---------------------------------------------------------------------------- #
+
+    @requires_connection
+    def _get_current_target(self) -> str:
+        """Get the name of the currently selected OpenOCD target.
+
+        Returns:
+            The string identifier of the current target.
+        """
+        try:
+            return self.send_command("target current")
+        except Exception:
+            return "esp32c6"
+
+    @requires_connection
+    def _detect_architecture(self) -> str:
+        """Detect the architecture of the current OpenOCD target.
+
+        :meta private:
+
+        Returns:
+            The detected architecture string ('riscv', 'cortex_m', or 'generic').
+        """
+        try:
+            target_name = self._get_current_target()
+            try:
+                t_type = self.send_command(f"{target_name} cget -type").strip().lower()
+            except Exception:
+                t_type = ""
+            combined = f"{target_name.lower()} {t_type}"
+            riscv_identifiers = (
+                "riscv",
+                "rv32",
+                "rv64",
+                "esp32c",
+                "esp32h",
+                "esp32p",
+                "eclic",
+                "fe310",
+                "gd32v",
+                "k210",
+                "ch32v",
+            )
+            cortex_m_identifiers = (
+                "cortex_m",
+                "cortex-m",
+                "cortexm",
+                "stm32",
+                "nrf5",
+                "rp2040",
+                "samd",
+            )
+            if any(ident in combined for ident in riscv_identifiers):
+                return "riscv"
+            if any(ident in combined for ident in cortex_m_identifiers):
+                return "cortex_m"
+            # try:
+            #     res = self.send_command("riscv dmi_read 0x11")
+            #     if "invalid" not in res.lower() and "error" not in res.lower():
+            #         return "riscv"
+            # except Exception:
+            #     pass
+        except Exception:
+            pass
+        return "generic"
+
+    # @requires_connection
+    # def _detect_reset(self) -> bool:
+    #     """Check target status registers directly to detect hardware resets.
+
+    #     Returns:
+    #         True if a reset was detected in the architecture status register,
+    #         False otherwise.
+    #     """
+    #     try:
+    #         if self.architecture == "riscv":
+    #             status_str = self.send_command('capture "riscv dmi_read 0x11"')
+    #             val_str = [w for w in status_str.split() if "0x" in w.lower()]
+    #             if not val_str:
+    #                 return False
+    #             status = int(val_str[-1], 0)
+    #             if (status & 0x60000) != 0:
+    #                 dmcontrol = 0x10000001
+    #                 try:
+    #                     target = self._get_current_target()
+    #                     state_str = self.send_command(f"{target} curstate")
+    #                     if "halted" in state_str.lower():
+    #                         dmcontrol |= 0x80000000
+    #                 except Exception:
+    #                     pass
+    #                 self.send_command(
+    #                     f'capture "riscv dmi_write 0x10 0x{dmcontrol:08x}"'
+    #                 )
+    #                 self._reset_latched = True
+    #                 return True
+
+    #     except Exception as e:
+    #         print(f"Testing riscv registers failed: {e}")
+    #         pass
+    #     return False

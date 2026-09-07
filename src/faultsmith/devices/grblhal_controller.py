@@ -430,7 +430,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         """
         self.wait_until_idle()
 
-        status = self._get_status(timeout=timeout)
+        status = self.get_status(timeout=timeout)
         if not isinstance(status.mpos, list) or len(status.mpos) != 3:
             raise RuntimeError(f"Machine position `{status.mpos}` is invalid.")
         return status.mpos
@@ -572,7 +572,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
         Returns:
             The current state (IDLE, BUSY, or ALARM).
         """
-        status = self._get_status(timeout=timeout)
+        status = self.get_status(timeout=timeout)
         if not status.state or not isinstance(status.state, str):
             raise RuntimeError(
                 f"Machine state is unavailable or invalid: {status.state}"
@@ -753,7 +753,7 @@ class GRBLHAL_CONTROLLER(TTYDevice, Resettable, USBPower, XYZ_Stage):
     # ---------------------------------------------------------------------------- #
     #                                Private Helpers                               #
     # ---------------------------------------------------------------------------- #
-    def _get_status(self, timeout: float = 1.0) -> GRBLStatus:
+    def get_status(self, timeout: float = 1.0) -> GRBLStatus:
         """Request a status report from the controller.
 
         Sends the realtime '?' command and then reads until a status

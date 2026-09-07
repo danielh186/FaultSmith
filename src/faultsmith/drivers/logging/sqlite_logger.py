@@ -1,9 +1,11 @@
+"""SQLite-backed logger for fault injection campaign results."""
+
 # ---------------------------------------------------------------------------- #
 #                                 SQLite Logger                                #
 # ---------------------------------------------------------------------------- #
 import os
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any
 
 from sqlalchemy import (
     JSON,
@@ -45,17 +47,53 @@ class DefaultGlitchData(Base):
 
 
 class SQLiteLogger:
+    """SQLite-backed logger for fault injection campaigns."""
+
+    #: The result categories registered with this logger instance.
+    #: Populated on initialisation from the ``result_categories`` argument and
+    #: updated automatically whenever :meth:`add_category` successfully
+    #: persists a new category to the database.
+    result_categories: list[ResultCategory]
+
     def __init__(
         self,
         glitch_model: type[DefaultGlitchData],
-        result_categories: Optional[list[ResultCategory]] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        result_categories: list[ResultCategory] | None = None,
+        metadata: dict[str, Any] | None = None,
         db_path: str = "fi_results.db",
-        extend_existing_db=False,
-        overwrite_existing_db=False,
-    ):
+        extend_existing_db: bool = False,
+        overwrite_existing_db: bool = False,
+    ) -> None:
+        """Initialize the SQLiteLogger.
+
+        Args:
+            glitch_model: The SQLAlchemy model class used to store glitch
+                results. Must be a subclass of :class:`DefaultGlitchData`.
+            result_categories: An optional list of :class:`ResultCategory`
+                objects to register on creation. Defaults to ``None``.
+            metadata: Optional key-value pairs written to the campaign
+                metadata table. Defaults to ``None``.
+            db_path: Path to the SQLite database file. Defaults to
+                ``"fi_results.db"``.
+            extend_existing_db: When ``True``, opens an existing database
+                and verifies schema compatibility instead of creating a new
+                one. Defaults to ``False``.
+            overwrite_existing_db: When ``True``, silently removes an
+                existing database file before creating a fresh one.
+                Defaults to ``False``.
+
+        Raises:
+            TypeError: If ``glitch_model`` does not inherit from
+                :class:`DefaultGlitchData`.
+            OSError: If an existing database file cannot be removed when
+                ``overwrite_existing_db`` is ``True``.
+            ValueError: If the existing database schema is incompatible
+                when ``extend_existing_db`` is ``True``.
+        """
         if result_categories is None:
             result_categories = []
+
+        self.result_categories: list[ResultCategory] = []
 
         if not issubclass(glitch_model, DefaultGlitchData):
             raise TypeError("glitch_model must inherit from DefaultGlitchData.")
@@ -108,9 +146,16 @@ class SQLiteLogger:
         if metadata:
             self.add_metadata(metadata)
 
-    def _verify_compatibility(self):
-        """Inspects the existing database and ensures its schema exactly matches the
-        provided glitch_model.
+    def _verify_compatibility(self) -> None:
+        """Inspect the existing database and verify schema compatibility.
+
+        Ensures the existing table schema exactly matches the provided
+        ``glitch_model``. Called automatically when ``extend_existing_db``
+        is ``True``.
+
+        Raises:
+            ValueError: If the existing table has columns absent from the
+                model, or if the model defines columns absent from the table.
         """
         inspector = inspect(self.engine)
         table_name = self.glitch_model.__tablename__
@@ -142,8 +187,13 @@ class SQLiteLogger:
         print("INFO: Database schema verification passed successfully.")
 
     def add_metadata(self, params: dict[str, Any]) -> None:
-        """Adds or merges additional static parameters into the experiment configuration table.
-        Existing keys will be updated, new keys will be appended.
+        """Add or merge static parameters into the campaign metadata table.
+
+        Existing keys are updated in-place; new keys are appended.
+
+        Args:
+            params: A dictionary of key-value pairs to persist as campaign
+                metadata.
         """
         if not params:
             return
@@ -166,14 +216,38 @@ class SQLiteLogger:
     def add_category(
         self,
         category_or_name: ResultCategory | str,
-        description: Optional[str] = None,
+        description: str | None = None,
         color: str = "#FFFFFF",
     ) -> None:
-        """Adds a result category to the database.
+        """Add a result category to the database and to :attr:`result_categories`.
 
-        Can be called in two ways:
-        1. Passing an object: logger.add_category(ResultCategory(name="ok", ...))
-        2. Passing params:    logger.add_category("ok", "Normal execution", "#00FF00")
+        Accepts either a pre-built :class:`ResultCategory` object or
+        individual string arguments:
+
+        .. code-block:: python
+
+            # Object form
+            logger.add_category(ResultCategory(name="ok", description="..."))
+
+            # Keyword form
+            logger.add_category("ok", "Normal execution", "#00FF00")
+
+        If the category already exists in the database it is silently skipped
+        and :attr:`result_categories` is **not** updated.
+
+        Args:
+            category_or_name: A :class:`ResultCategory` instance, or a
+                category name string when using the keyword form.
+            description: Human-readable description; required when
+                ``category_or_name`` is a string. Defaults to ``None``.
+            color: Hex colour string used for UI display. Defaults to
+                ``"#FFFFFF"``.
+
+        Raises:
+            ValueError: If ``category_or_name`` is a string and
+                ``description`` is not provided.
+            TypeError: If ``category_or_name`` is neither a
+                :class:`ResultCategory` nor a string.
         """
         # Determine how the method was called based on the first argument
         if isinstance(category_or_name, ResultCategory):
@@ -204,14 +278,38 @@ class SQLiteLogger:
         if not existing:
             self.session.add(new_cat)
             self.session.commit()
+            self.result_categories.append(new_cat)
             print(f"INFO: Added new category '{new_cat.name}'.")
         else:
             print(f"INFO: Category '{new_cat.name}' already exists. Skipping.")
 
     def add_data(self, data_row: DefaultGlitchData) -> None:
-        """Adds a new glitch data entry to the database."""
-        self.session.add(data_row)
-        self.session.commit()
+        """Add a new glitch data entry to the database.
 
-    def close(self):
+        Args:
+            data_row: A populated instance of the configured
+                ``glitch_model`` to persist.
+        """
+        import time
+        from sqlalchemy.exc import OperationalError
+
+        for attempt in range(5):
+            try:
+                self.session.add(data_row)
+                self.session.commit()
+                return
+            except OperationalError as e:
+                self.session.rollback()
+                if "database is locked" in str(e).lower() and attempt < 4:
+                    time.sleep(1)
+                    continue
+                print(f"ERROR: Failed to write to database (attempt {attempt+1}): {e}")
+                return
+            except Exception as e:
+                self.session.rollback()
+                print(f"ERROR: Unexpected database error: {e}")
+                return
+
+    def close(self) -> None:
+        """Close the SQLAlchemy session and release database resources."""
         self.session.close()
