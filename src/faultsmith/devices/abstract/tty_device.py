@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
-"""Linux TTY device abstraction layer for persistent serial communication.
+"""Provide a Linux TTY device abstraction layer for persistent serial communication.
 
-This module provides a base class for hardware that communicates over serial interfaces.
-It simplifies connection management by allowing devices to be addressed via direct
-system paths or unique USB serial identifiers.
+This module provides the :class:`TTYDevice` base class for hardware that communicates
+over serial interfaces. It extends the base :class:`.device_base.Device` to simplify
+connection management by allowing devices to be addressed via direct system paths
+or unique USB serial identifiers. For more information on the base device capabilities,
+refer to the :class:`.device_base.Device` documentation.
 """
 
 __doc_title__ = "TTY Device"
@@ -16,19 +18,24 @@ from .device_base import Device
 
 
 class TTYDevice(Device):
-    """Abstract base class for devices that communicate over a linux tty interface."""
+    """Define an abstract base class for devices that communicate over a linux tty interface."""
+
+    #: The original tty path or ID used for initialization.
+    _tty_or_id: str
+
+    #: The resolved absolute path to the tty device.
+    _tty: str
 
     def __init__(
         self, tty_or_id: str, name: str | None = None, id: str | int = ""
     ) -> None:
-        """Resolve tty path of serial device from name or id.
+        """Initialize a new TTYDevice and resolve its tty path from name or id.
 
         Args:
-            tty_or_id (str, optional): Device path or USB serial ID.
-            name (str | None): Optional human-readable name of the device.
-                Defaults to the class name if not provided.
-            id (str | int): Optional identifier for the device, e.g., serial number,
-                USB address, or network address.
+            tty_or_id: Device path or USB serial ID.
+            name: Optional human-readable name of the device. Defaults to None.
+            id: Optional identifier for the device, e.g., serial number,
+                USB address, or network address. Defaults to an empty string.
 
         Notes:
             Subclasses can extend this constructor to initialize device-specific
@@ -47,10 +54,10 @@ class TTYDevice(Device):
         """Resolve tty path of serial device from name or id.
 
         Args:
-            tty_or_id (str): Device path or USB serial ID.
+            tty_or_id: Device path or USB serial ID.
 
         Returns:
-            str: Resolved tty path.
+            Resolved tty path.
 
         Raises:
             FileNotFoundError: If tty path is not found.

@@ -12,7 +12,7 @@ VaildCommandTypes = int | str
 class PacketDataStruct(ctypes.Structure):
     """Ctypes structure with integrated as_dict() method.
 
-    Used to parse induvidual values from structs sent as PacketData.
+    Used to parse individual values from structs sent as PacketData.
 
     Example Usage::
 

@@ -299,7 +299,7 @@ class SerialInterface(ABC):
     @requires_connection
     def write(
         self,
-        data: bytes | bytearray | str,  # TODO: change to BytesCompatible type
+        data: BytesCompatible,
         wait: bool = True,
         timeout: Optional[float] = None,
     ) -> int:
@@ -311,7 +311,7 @@ class SerialInterface(ABC):
         timeout period expires.
 
         Args:
-            data (bytes | bytearray | str): The data to be written to the device.
+            data (BytesCompatible): The data to be written to the device.
                 Strings are automatically encoded using ASCII.
             wait (bool): If True, the function blocks until the hardware reports
                 that all data has been sent. Defaults to True.
@@ -362,7 +362,7 @@ class SerialInterface(ABC):
                 If None, read as many as possible until timeout. Defaults to None.
             timeout (Optional[float]): The maximum time to wait
                 for the requested number of bytes in milliseconds. If None,
-                the default self.timeout is used. If 0, read indefinetely until `num`
+                the default self.timeout is used. If 0, read indefinitely until `num`
                 bytes are received. Defaults to None.
 
         Returns:
@@ -391,7 +391,7 @@ class SerialInterface(ABC):
                 all bytes waiting in the hardware rx buffer. Defaults to None.
             timeout (Optional[float]): Hardware poll timeout in
                 milliseconds. If None, the default self.timeout is used.
-                If 0, read indefinetely until `num` bytes are received.
+                If 0, read indefinitely until `num` bytes are received.
                 Defaults to None.
             overflow_handling (Optional[str]): Overflow behavior for
                 this specific call (block, wrap, or error). Falls back to
@@ -468,7 +468,7 @@ class SerialInterface(ABC):
                 If None, read as many as possible until timeout. Defaults to None.
             timeout (Optional[float]): Hardware poll timeout in
                 milliseconds. If None, the default self.timeout is used.
-                If 0, read indefinetely until `num` bytes are received.
+                If 0, read indefinitely until `num` bytes are received.
                 Defaults to None.
 
         Returns:
@@ -529,7 +529,7 @@ class SerialInterface(ABC):
             num (int): The number of bytes to peek at. If 0, peek at all data in queue.
             timeout (Optional[float]): Hardware poll timeout in milliseconds.
                 If None, the default self.timeout is used.
-                If 0, read indefinetely until `num` bytes are received.
+                If 0, read indefinitely until `num` bytes are received.
                 Defaults to None.
 
         Returns:
@@ -548,7 +548,7 @@ class SerialInterface(ABC):
                 If None, read as many as possible until timeout. Defaults to None.
             timeout (Optional[float]): Hardware poll timeout in milliseconds.
                 If None, the default self.timeout is used.
-                If 0, read indefinetely until `num` bytes are received.
+                If 0, read indefinitely until `num` bytes are received.
                 Defaults to None.
 
         Returns:
@@ -608,7 +608,7 @@ class SerialInterface(ABC):
                 takes `bytes` and returns a boolean.
             timeout (Optional[float]): Hardware poll timeout in
                 milliseconds. If None, the default self.timeout is used.
-                If 0, read indefinetely until `num` bytes are received.
+                If 0, read indefinitely until `num` bytes are received.
                 Defaults to None.
 
         Returns:
@@ -654,7 +654,7 @@ class SerialInterface(ABC):
         Args:
             timeout (Optional[float]): Hardware poll timeout in
                 milliseconds. If None, the default self.timeout is used.
-                If 0, read indefinetely until a `\n` is received.
+                If 0, read indefinitely until a `\n` is received.
                 Defaults to None.
 
         Returns:

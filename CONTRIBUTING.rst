@@ -103,6 +103,74 @@ and use Python's built-in web server for a preview in your web browser
     python3 -m http.server --directory 'docs/_build/html'
 
 
+Docstrings & Documentation
+==========================
+
+We use the **Google Docstring Convention** strictly across the ``faultsmith`` codebase.
+Consistent and highly professional documentation is crucial for our public release.
+
+When writing docstrings, you must adhere to the following rules:
+
+1. **Module-level docstrings**: Every Python file must start with a module docstring describing its overarching purpose.
+2. **Function/Method docstrings**: The ``Args:``, ``Returns:``, and ``Raises:`` sections are mandatory for all public functions and methods.
+3. **Type Hints**: Write type hints in the Python code signature itself. Do *not* duplicate type hints in the docstrings (Sphinx Napoleon is configured to automatically merge the signature types into the built documentation).
+4. **Examples**: Complex functions should include an ``Examples:`` section to demonstrate intended usage.
+5. **Code formatting inside docstrings**: You must use reStructuredText (reST) syntax for code listings, as Sphinx does not parse Markdown by default:
+   - Use double backticks for inline code snippets (e.g., ````my_var````).
+   - Use the ````.. code-block:: python```` directive for multi-line code examples.
+
+Here is a best-practice example of a perfectly formatted Google-style docstring:
+
+.. code-block:: python
+
+    """Module containing utility functions for fault injection campaigns.
+
+    This module provides the core utilities needed to setup and execute
+    advanced fault injections.
+    """
+
+    def inject_fault(target: Device, delay: float) -> bool:
+        """Injects a fault into the target device after a specified delay.
+
+        This function prepares the glitch generator and triggers it when the
+        ``delay`` condition is met. You can use the ``GlitchController``
+        class for more advanced manipulation.
+
+        Here is a multi-line code example of how it might be implemented
+        internally:
+
+        .. code-block:: python
+
+            controller = GlitchController(target)
+            controller.arm()
+            controller.trigger_after(delay)
+
+
+        Args:
+            target: The target device instance to inject the fault into.
+            delay: The delay in microseconds before injecting the fault.
+
+        Returns:
+            True if the device responded with a successful glitch indicator,
+            False otherwise.
+
+        Raises:
+            ConnectionError: If the target device becomes unresponsive
+                during injection.
+            ValueError: If the delay is negative.
+
+        Examples:
+            >>> device = TargetDevice()
+            >>> success = inject_fault(device, 1.5)
+            >>> print(success)
+            True
+        """
+        if delay < 0:
+            raise ValueError("Delay cannot be negative.")
+
+        # ... fault injection logic ...
+
+
 Code Contributions
 ==================
 
@@ -189,8 +257,9 @@ Implement your changes
    This should automatically use flake8_/black_ to check/fix the code style
    in a way that is compatible with the project.
 
-   .. important:: Don't forget to add unit tests and documentation in case your
-      contribution adds an additional feature and is not just a bugfix.
+   .. important:: All new features and bugfixes **must** be accompanied by
+      corresponding unit tests. This ensures our code quality remains high.
+      Also ensure any new module or public function is fully documented.
 
       Moreover, writing a `descriptive commit message`_ is highly recommended.
       In case of doubt, you can check the commit history with::

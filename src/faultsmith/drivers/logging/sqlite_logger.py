@@ -1,3 +1,5 @@
+"""SQLite logger implementation for recording fault injection campaigns."""
+
 # ---------------------------------------------------------------------------- #
 #                                 SQLite Logger                                #
 # ---------------------------------------------------------------------------- #
@@ -21,6 +23,8 @@ Base = declarative_base()
 
 
 class CampaignMetadata(Base):
+    """Database model for storing campaign configuration metadata."""
+
     __tablename__ = "campaign_metadata"
 
     key = Column(String, primary_key=True)
@@ -28,6 +32,8 @@ class CampaignMetadata(Base):
 
 
 class ResultCategory(Base):
+    """Database model for defining and describing category outcomes."""
+
     __tablename__ = "result_categories"
 
     name = Column(String, primary_key=True)
@@ -36,6 +42,8 @@ class ResultCategory(Base):
 
 
 class DefaultGlitchData(Base):
+    """Abstract base model for default glitch data records."""
+
     __tablename__ = "glitch_data"
     __abstract__ = True
 
@@ -45,15 +53,31 @@ class DefaultGlitchData(Base):
 
 
 class SQLiteLogger:
+    """Logger driver for recording campaign results in an SQLite database."""
+
     def __init__(
         self,
         glitch_model: type[DefaultGlitchData],
         result_categories: Optional[list[ResultCategory]] = None,
         metadata: Optional[dict[str, Any]] = None,
         db_path: str = "fi_results.db",
-        extend_existing_db=False,
-        overwrite_existing_db=False,
-    ):
+        extend_existing_db: bool = False,
+        overwrite_existing_db: bool = False,
+    ) -> None:
+        """Initialize the SQLite logger, setting up tables and categories.
+
+        Args:
+            glitch_model: The glitch data class model to record data against.
+            result_categories: Optional list of result categories to prepopulate.
+            metadata: Optional dictionary of campaign configuration metadata to record.
+            db_path: Path to the SQLite database file.
+            extend_existing_db: If True, extend/re-use an existing database file.
+            overwrite_existing_db: If True, overwrite any existing database file.
+
+        Raises:
+            TypeError: If glitch_model does not inherit from DefaultGlitchData.
+            OSError: If an existing database file cannot be overwritten.
+        """
         if result_categories is None:
             result_categories = []
 
@@ -108,9 +132,11 @@ class SQLiteLogger:
         if metadata:
             self.add_metadata(metadata)
 
-    def _verify_compatibility(self):
-        """Inspects the existing database and ensures its schema exactly matches the
-        provided glitch_model.
+    def _verify_compatibility(self) -> None:
+        """Verify that the existing database schema matches the provided model.
+
+        Raises:
+            ValueError: If columns in the database table and model do not match.
         """
         inspector = inspect(self.engine)
         table_name = self.glitch_model.__tablename__
@@ -142,8 +168,10 @@ class SQLiteLogger:
         print("INFO: Database schema verification passed successfully.")
 
     def add_metadata(self, params: dict[str, Any]) -> None:
-        """Adds or merges additional static parameters into the experiment configuration table.
-        Existing keys will be updated, new keys will be appended.
+        """Add or merge static configuration parameters into the database.
+
+        Args:
+            params: Dictionary of metadata keys and values to add/merge.
         """
         if not params:
             return
@@ -169,11 +197,20 @@ class SQLiteLogger:
         description: Optional[str] = None,
         color: str = "#FFFFFF",
     ) -> None:
-        """Adds a result category to the database.
+        """Add a result category to the database.
 
         Can be called in two ways:
         1. Passing an object: logger.add_category(ResultCategory(name="ok", ...))
         2. Passing params:    logger.add_category("ok", "Normal execution", "#00FF00")
+
+        Args:
+            category_or_name: A ResultCategory object or a name string.
+            description: Description of the category if name string is provided.
+            color: Hex color code representing the category visually.
+
+        Raises:
+            ValueError: If category description is missing when passing by name.
+            TypeError: If the first argument is not a ResultCategory or a string.
         """
         # Determine how the method was called based on the first argument
         if isinstance(category_or_name, ResultCategory):
@@ -209,9 +246,13 @@ class SQLiteLogger:
             print(f"INFO: Category '{new_cat.name}' already exists. Skipping.")
 
     def add_data(self, data_row: DefaultGlitchData) -> None:
-        """Adds a new glitch data entry to the database."""
+        """Add a new glitch data entry to the database.
+
+        Args:
+            data_row: The glitch data row object to insert.
+        """
         self.session.add(data_row)
         self.session.commit()
 
-    def close(self):
+    def close(self) -> None:
         self.session.close()

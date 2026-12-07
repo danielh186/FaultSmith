@@ -121,6 +121,14 @@ class USBPower(PowerSwitch):
                 if set(device.keys()) == {"hub_path", "port_num"}:  # from uhubctl
                     self._usb_hub_path = device["hub_path"]
                     self._usb_port_num = device["port_num"]
+                # Full hub path string provided without explicit port number
+                elif "hub_path" in device and "port_num" not in device:
+                    full_path = device["hub_path"]
+                    if re.match(r"^\d+-\d+(\.\d+)*$", full_path):
+                        self._usb_hub_path = full_path.rsplit(".", 1)[0]
+                        self._usb_port_num = full_path.rsplit(".", 1)[1]
+                    else:
+                        raise ValueError(f"Invalid USB hub path format: {full_path}")
                 # USB Bus and Device (from lsusb)
                 elif set(device.keys()) == {"bus", "device"}:  # from lsusb
                     self._usb_hub_path, self._usb_port_num = find_usb_port_by_busdev(
@@ -128,8 +136,15 @@ class USBPower(PowerSwitch):
                     )
 
             elif isinstance(device, str):
+                # Direct hub path string (e.g., "1.4", "1-4", "1-6.4.1")
+                if re.match(r"^\d+([.-]\d+)*$", device):
+                    delim = "." if "." in device else "-"
+                    self._usb_hub_path, self._usb_port_num = (
+                        device.rsplit(delim, 1)[0],
+                        device.rsplit(delim, 1)[1],
+                    )
                 # Devfs path (handles /dev/tty*, /dev/bus/usb/*, /dev/serial/by-id/*)
-                if device.startswith("/dev/"):
+                elif device.startswith("/dev/"):
                     self._usb_hub_path, self._usb_port_num = (
                         find_usb_port_by_devfs_path(device)
                     )

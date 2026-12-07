@@ -34,29 +34,40 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Optional, override
+from typing import override
 
 from faultsmith.drivers.signal_generation import trigger_modes
 
 from ..drivers.fault_injectors.emfi import EMFI_Injector
 from ..drivers.misc import usb_utils
 from ..drivers.signal_generation.pulse_generator import (
+    MultiplePulsesMixin,
     PulseGenerator,
     PulseGeneratorCapabilities,
+    TriggerDelayMixin,
+    TriggerModeMixin,
 )
 from .abstract.device_base import Device, requires_connection
 
 
-class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-class)
+class LangerBPS204(Device, EMFI_Injector):
+    """Device controller for the Langer BPS 204 high-voltage pulse source."""
+
+    #: The ctypes shared library interface for ``bps204.so``.
+    bps204_lib: ctypes.CDLL
+
+    #: The pulse generator interface for this device.
+    pulsegen: "BPS204_PulseGenerator"
+
     def __init__(self) -> None:
         """Initialize class instance and load ``bps204.so`` shared library.
 
         The ``bps204.so`` library supplied with your device by Langer has to be manually
-        copied to ``/usr/lib/``, ``/usr/local/lib/`` or `~`/.local/lib``.
+        copied to ``/usr/lib/``, ``/usr/local/lib/`` or ``~/.local/lib``.
 
-        The following **udev rules** are requried for non-root users:
+        The following **udev rules** are required for non-root users:
 
-        .. code-block::
+        .. code-block:: properties
             :caption: ``/etc/udev/rules.d/99-langer-bps204.rules``
 
             # Allow non-root users to read and write to the BPS204 USB device hardware
@@ -65,7 +76,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
             # Give world-write access to the unbind file for Langer BPS204 (change file permissions when device is plugged in)
             ACTION=="add", SUBSYSTEM=="usb", ATTRS{manufacturer}=="Langer EMV-Tech.", ATTRS{product}=="BPS204", RUN+="/bin/sh -c 'chmod 666 /sys%p/%k:1.*/driver/unbind'"
 
-        .. code-block::
+        .. code-block:: bash
             :caption: Don't forget to reload udev rules with:
 
             sudo udevadm control --reload-rules
@@ -110,11 +121,11 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     #                              Device Base Methods                             #
     # ---------------------------------------------------------------------------- #
 
-    def connect(self, serial: Optional[int] = None) -> None:
+    def connect(self, serial: int | None = None) -> None:
         """Connect to BPS 204, retrieve metadata and issue hardware :meth:`reset`.
 
         Args:
-            serial (Optional[int]): Serial number of the device to connect to.
+            serial: Serial number of the device to connect to. Defaults to None.
                 If None, the first connected device will be used.
 
         Raises:
@@ -169,7 +180,11 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @property
     def is_connected(self) -> bool:
-        """True if BPS204 is currently connected."""
+        """Check if the BPS204 is currently connected.
+
+        Returns:
+            True if the device is connected, False otherwise.
+        """
         if self._bps_serial is None:
             return False
 
@@ -196,7 +211,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     # ---------------------------------------------------------------------------- #
     @requires_connection
     def arm(self) -> None:
-        """Starts the high voltage generation and waits for it to become stable.
+        """Start the high voltage generation and wait for it to become stable.
 
         Remarks:
             * Depending on the trigger mode, BPS204 will either immediately start
@@ -212,7 +227,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def disarm(self) -> None:
-        """Stops the high voltage generation."""
+        """Stop the high voltage generation."""
         error_code = self.bps204_lib.bps_control(self._bps_serial, 0)
         if error_code != 0:
             raise RuntimeError(f"Error code at bps_control: {error_code}")
@@ -222,13 +237,22 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     @property
     @requires_connection
     def is_armed(self) -> bool:
-        """True if BPS204 is armed (high voltage is being generated)."""
+        """Check if the BPS204 is armed.
+
+        Returns:
+            True if high voltage is being generated, False otherwise.
+        """
         return self._get_hv_state() == 1
 
     @property
     @override
     @requires_connection
     def voltage_range(self) -> tuple[float, float]:
+        """Get the supported voltage range of the device.
+
+        Returns:
+            A tuple of (min_voltage, max_voltage) in Volts.
+        """
         min_voltage = ctypes.c_float()
         max_voltage = ctypes.c_float()
 
@@ -252,11 +276,14 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     @property
     @requires_connection
     def voltage(self) -> float:
-        """Voltage setpoint for EMFI output.
+        """Get or set the voltage setpoint for EMFI output.
 
         Remarks:
             When the device is armed the device waits for high voltage stability
             after setting the voltage.
+
+        Returns:
+            The current voltage setpoint in Volts.
         """
         level = ctypes.c_float()
         error_code = self.bps204_lib.bps_get_pulse_level(
@@ -286,6 +313,11 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
     @requires_connection
     @override
     def pulse_polarity(self) -> int:
+        """Get or set the pulse polarity of the output.
+
+        Returns:
+            The pulse polarity setting: 0 for positive, 1 for negative.
+        """
         polarity = ctypes.c_uint8()
         error_code = self.bps204_lib.bps_get_pulse_polarity(
             self._bps_serial, ctypes.byref(polarity)
@@ -325,7 +357,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         sysfs_dir = usb_utils.get_sysfs_path_by_usb_port(hub_path, port_num)
         hub_port_str = os.path.basename(
             sysfs_dir
-        )  # = string represenatation of hub_port
+        )  # = string representation of hub_port
 
         # 3. Look for interfaces (e.g., '3-1:1.0', '3-1:1.1')
         # Interfaces always contain a colon and start with the device name
@@ -351,7 +383,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the device ID of the BPS204.
 
         Returns:
-            int: Device ID of BPS204
+            Device ID of BPS204.
         """
         device_id = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_device_id(
@@ -366,7 +398,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the firmware ID of the BPS204.
 
         Returns:
-            int: Firmware ID of BPS204
+            Firmware ID of BPS204.
         """
         firmware_id = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_firmware_id(
@@ -381,7 +413,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the hardware ID of the BPS204.
 
         Returns:
-            int: Hardware ID of BPS204
+            Hardware ID of BPS204.
         """
         hardware_id = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_hardware_id(
@@ -396,7 +428,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the state of the BPS204.
 
         Returns:
-            int: State of BPS204
+            State of BPS204:
                 0 : BPS204 is idling
                 1 : BPS204 is busy
                 2 : BPS204 is pulsing continuously
@@ -416,7 +448,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the high voltage state.
 
         Returns:
-            int: High voltage state
+            High voltage state:
                 0 = high voltage value and stability is not guaranteed
                 1 = voltage is set and stable
         """
@@ -430,7 +462,14 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def _wait_hv_stability(self, timeout: float = 5.0) -> None:
-        """Wait for high voltage stability."""
+        """Wait for high voltage stability.
+
+        Args:
+            timeout: Maximum time to wait in seconds. Defaults to 5.0.
+
+        Raises:
+            TimeoutError: If the high voltage does not become stable.
+        """
         deadline = time.perf_counter() + timeout
         while self._get_hv_state() == 0:
             if time.perf_counter() > deadline:
@@ -445,7 +484,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         CLEARLY CONNECTED AND ITS SERIAL NUMBER IS DETECTED.
 
         Returns:
-            int: State of the probe
+            State of the probe:
                 0 : probe is not connected
                 1 : probe is connected but no communication can be established
                 2 : no high voltage cable is connected to the probe
@@ -464,7 +503,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the device ID of the connected BPS204 probe.
 
         Returns:
-            int: Device ID of the connected probe
+            Device ID of the connected probe.
         """
         probe_id = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_probe_device_id(
@@ -479,7 +518,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the firmware ID installed on the connected BPS204 probe.
 
         Returns:
-            int: Firmware ID of the connected probe
+            Firmware ID of the connected probe.
         """
         probe_firmware_id = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_probe_firmware_id(
@@ -494,7 +533,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the serial number from a connected probe.
 
         Returns:
-            int: Serial number of the connected probe
+            Serial number of the connected probe.
         """
         probe_serial = ctypes.c_uint32()
         error_code = self.bps204_lib.bps_get_probe_serial(
@@ -512,12 +551,12 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get a trigger delay that the BPS204 is set to.
 
         Args:
-            trigger_channel (int): Definition of trigger_channel parameter:
+            trigger_channel: Definition of trigger_channel parameter:
                 0 : Main trigger delay
                 1 : Delta delay between first and second pulse
 
         Returns:
-            int: Delay in steps of approx 0.7 nanoseconds
+            Delay in steps of approx 0.7 nanoseconds.
         """
         trigger_delay = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_trigger_delay(
@@ -531,16 +570,16 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def _set_trigger_delay(self, trigger_channel: int, trigger_delay: int) -> None:
-        """Sets a trigger delay of BPS204.
+        """Set a trigger delay of BPS204.
 
         Remarks:
             Depending on pulse and trigger mode this option may be ignored.
 
         Args:
-            trigger_channel (int): Definition of trigger_channel parameter:
+            trigger_channel: Definition of trigger_channel parameter:
                 0 : Main trigger delay
                 1 : Delta delay between first and second pulse
-            trigger_delay (int): Delay in steps of approx 0.7 nanoseconds
+            trigger_delay: Delay in steps of approx 0.7 nanoseconds.
         """
         error_code = self.bps204_lib.bps_set_trigger_delay(
             self._bps_serial,
@@ -555,7 +594,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the delta trigger delay that the BPS204 is set to.
 
         Returns:
-            int: Delay in steps of approx 0.7 nanoseconds
+            Delay in steps of approx 0.7 nanoseconds.
         """
         return self._get_trigger_delay(1)
 
@@ -564,31 +603,31 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the main trigger delay that the BPS204 is set to.
 
         Returns:
-            int: Delay in steps of approx 0.7 nanoseconds
+            Delay in steps of approx 0.7 nanoseconds.
         """
         return self._get_trigger_delay(0)
 
     @requires_connection
     def _set_delta_trigger_delay(self, trigger_delay: int) -> None:
-        """Sets a delta trigger delay of BPS204.
+        """Set a delta trigger delay of BPS204.
 
         Remarks:
             Depending on pulse and trigger mode this option may be ignored.
 
         Args:
-            trigger_delay (int): Delay in steps of approx 0.7 nanoseconds
+            trigger_delay: Delay in steps of approx 0.7 nanoseconds.
         """
         self._set_trigger_delay(1, trigger_delay)
 
     @requires_connection
     def _set_main_trigger_delay(self, trigger_delay: int) -> None:
-        """Sets a main trigger delay of BPS204.
+        """Set a main trigger delay of BPS204.
 
         Remarks:
             Depending on pulse and trigger mode this option may be ignored.
 
         Args:
-            trigger_delay (int): Delay in steps of approx 0.7 nanoseconds
+            trigger_delay: Delay in steps of approx 0.7 nanoseconds.
         """
         self._set_trigger_delay(0, trigger_delay)
 
@@ -597,7 +636,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the biggest main trigger delay that the BPS204 can provide.
 
         Returns:
-            int: Highest possible main trigger delay in steps of approx 0.7 nanoseconds
+            Highest possible main trigger delay in steps of approx 0.7 nanoseconds.
         """
         trigger_delay_maximum = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_main_trigger_delay_maximum(
@@ -614,7 +653,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the smallest main trigger delay that the BPS204 can provide.
 
         Returns:
-            int: Lowest possible main trigger delay in steps of approx 0.7 nanoseconds
+            Lowest possible main trigger delay in steps of approx 0.7 nanoseconds.
         """
         trigger_delay_minimum = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_main_trigger_delay_minimum(
@@ -631,7 +670,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the biggest delta trigger delay that the BPS204 can provide.
 
         Returns:
-            int: Highest possible delta trigger delay in steps of approx 0.7 nanoseconds
+            Highest possible delta trigger delay in steps of approx 0.7 nanoseconds.
         """
         trigger_delay_maximum = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_delta_trigger_delay_maximum(
@@ -648,7 +687,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the smallest delta trigger delay that the BPS204 can provide.
 
         Returns:
-            int: Lowest possible delta trigger delay in steps of approx 0.7 nanoseconds
+            Lowest possible delta trigger delay in steps of approx 0.7 nanoseconds.
         """
         trigger_delay_minimum = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_delta_trigger_delay_minimum(
@@ -665,7 +704,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the frequency [Hz] at which the BPS204 will generate pulses.
 
         Returns:
-            float: Frequency in hertz [Hz]
+            Frequency in hertz [Hz].
         """
         frequency = ctypes.c_float()
         error_code = self.bps204_lib.bps_get_pulse_frequency(
@@ -680,7 +719,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the highest frequency [Hz] at which the BPS204 can generate pulses.
 
         Returns:
-            float: Highest possible frequency in hertz [Hz]
+            Highest possible frequency in hertz [Hz].
         """
         max_frequency = ctypes.c_float()
         error_code = self.bps204_lib.bps_get_pulse_frequency_maximum(
@@ -697,7 +736,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the lowest frequency [Hz] at which the BPS204 can generate pulses.
 
         Returns:
-            float: Lowest possible frequency in hertz [Hz]
+            Lowest possible frequency in hertz [Hz].
         """
         min_frequency = ctypes.c_float()
         error_code = self.bps204_lib.bps_get_pulse_frequency_minimum(
@@ -711,13 +750,13 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def _set_pulse_frequency(self, frequency: float) -> None:
-        """Sets the frequency [Hz] at which the BPS204 will generate pulses.
+        """Set the frequency [Hz] at which the BPS204 will generate pulses.
 
         Remarks:
             Only relevant in free running mode (no external trigger).
 
         Args:
-            frequency (float): Frequency in hertz [Hz]
+            frequency: Frequency in hertz [Hz].
         """
         error_code = self.bps204_lib.bps_set_pulse_frequency(
             self._bps_serial, ctypes.c_float(frequency)
@@ -730,7 +769,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the type of pulse that the BPS204 should generate.
 
         Returns:
-            int: Type of pulse
+            Type of pulse.
         """
         pulse_mode = ctypes.c_uint16()
         error_code = self.bps204_lib.bps_get_pulse_mode(
@@ -742,14 +781,14 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def _set_pulse_mode(self, pulse_mode: int) -> None:
-        """Sets the type of pulse that the BPS204 should generate.
+        """Set the type of pulse that the BPS204 should generate.
 
         Remarks:
             Note that some pulse mode and trigger combinations are not practical i.e.
             single pulse mode and double trigger input.
 
         Args:
-            pulse_mode (int): Definition of pulse_mode parameter:
+            pulse_mode: Definition of pulse_mode parameter:
                 0 : Single pulse
                 1 : Double pulse
         """
@@ -764,7 +803,7 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         """Get the trigger mode that the BPS204 is currently set to.
 
         Returns:
-            int: Trigger mode parameter (see _set_trigger_mode for definition)
+            Trigger mode parameter (see _set_trigger_mode for definition):
                 0 : Free running mode / ext. trigger off
                 1 : BPS single trigger
                 2 : BPS double trigger
@@ -781,14 +820,14 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
     @requires_connection
     def _set_trigger_mode(self, trigger_mode: int) -> None:
-        """Sets the type of trigger mode of the BPS204.
+        """Set the type of trigger mode of the BPS204.
 
         BPS204 is able to generate pulses periodically without an external trigger
         while in "free running mode". Otherwise, a pulse is only generated after
         an external trigger event.
 
         Args:
-            trigger_mode (int): Definition of trigger_mode parameter
+            trigger_mode: Definition of trigger_mode parameter:
                 0 : Free running mode / ext. trigger off
                 1 : BPS single trigger:
                     A single trigger pulse on the BPS SYNC line can trigger one or two
@@ -819,32 +858,52 @@ class LangerBPS204(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
         if error_code != 0:
             raise RuntimeError(f"Error code at bps_set_trigger_mode: {error_code}")
 
-        # Rearming is required when switching from BPS SYNC trigger modes to CONTIOUS
+        # Rearming is required when switching from BPS SYNC trigger modes to CONTINUOUS
         if self.is_armed:
             self.disarm()  # if not disarmed, yellow "sync" status LED will not turn off
             time.sleep(0.1)
             self.arm()
 
 
-class BPS204_PulseGenerator(PulseGenerator):
+class BPS204_PulseGenerator(
+    MultiplePulsesMixin, TriggerDelayMixin, TriggerModeMixin, PulseGenerator
+):
     """Control BPS204 Pulse Generator via standardized PulseGenerator interface."""
 
-    def __init__(self, bps204: LangerBPS204) -> None:  # noqa: D107 (undocumented-public-init)
-        PulseGenerator.__init__(self)
-        self.bps204 = bps204
+    # Attributes:
+    #     bps204: The LangerBPS204 device controller instance.
+    #     delta_trigger_delay_minimum: Minimum delay between pulses.
+    #     delta_trigger_delay_maximum: Maximum delay between pulses.
 
-        self.delta_trigger_delay_minimum = (
-            self.bps204._get_delta_trigger_delay_minimum()
+    def __init__(self, bps204: LangerBPS204) -> None:
+        """Initialize the BPS204 Pulse Generator.
+
+        Args:
+            bps204: The LangerBPS204 device controller instance.
+        """
+        PulseGenerator.__init__(self)
+        self._bps204 = bps204
+
+        # Query and cache hardware limits during initialization when the connection is guaranteed
+        # to be open. This prevents triggering live C-library/USB roundtrips every time the
+        # _capabilities property is accessed.
+        self._delta_trigger_delay_minimum = (
+            self._bps204._get_delta_trigger_delay_minimum()
         )
-        self.delta_trigger_delay_maximum = (
-            self.bps204._get_delta_trigger_delay_maximum()
+        self._delta_trigger_delay_maximum = (
+            self._bps204._get_delta_trigger_delay_maximum()
         )
+        self._pulse_frequency_minimum = self._bps204._get_pulse_frequency_minimum()
+        self._pulse_frequency_maximum = self._bps204._get_pulse_frequency_maximum()
 
     @property
     def _capabilities(self) -> PulseGeneratorCapabilities:
-        """Capabilities of the BPS204 Pulse Generator (read-only).
+        """Get the capabilities of the BPS204 Pulse Generator (read-only).
 
         :meta public:
+
+        Returns:
+            The capabilities object detailing limits and modes.
         """
         return PulseGeneratorCapabilities(
             min_pulse_width=10.0,  # valid for ICI-DP HH150/250/500/1000
@@ -852,18 +911,22 @@ class BPS204_PulseGenerator(PulseGenerator):
             pulse_width_resolution=0.0,
             supports_individual_pulse_widths=False,
             max_num_pulses=2,
-            min_pulse_distance=self.delta_trigger_delay_minimum * 0.7 - 29 * 0.7,
-            max_pulse_distance=self.delta_trigger_delay_maximum * 0.7 - 29 * 0.7,
+            min_pulse_distance=self._delta_trigger_delay_minimum * 0.7 - 29 * 0.7,
+            max_pulse_distance=self._delta_trigger_delay_maximum * 0.7 - 29 * 0.7,
             supports_individual_pulse_distances=False,
             min_trigger_delay=105.0,
             max_trigger_delay=448.0,
             trigger_delay_resolution=0.7,  # approximately 0.7 nanoseconds per step
             supported_trigger_modes=[
-                trigger_modes.Continuous,
-                trigger_modes.EdgeTrigger,
+                trigger_modes.Continuous(
+                    frequency=lambda f: self._pulse_frequency_minimum
+                    <= f
+                    <= self._pulse_frequency_maximum
+                ),
+                trigger_modes.EdgeTrigger(slope="rising"),
                 BPSDoubleTrigger,
-                ProbeTriggerSingle,
-                ProbeTriggerDual,
+                BPSProbeTriggerSingle,
+                BPSProbeTriggerDual,
             ],
         )
 
@@ -872,39 +935,58 @@ class BPS204_PulseGenerator(PulseGenerator):
 
         Simply calls ``LangerBPS204.arm()``.
         """
-        self.bps204.arm()
+        self._bps204.arm()
 
     def disarm(self) -> None:
         """Disarm the BPS204 high voltage and pulse generation.
 
         Simply calls ``LangerBPS204.disarm()``.
         """
-        self.bps204.disarm()
+        self._bps204.disarm()
 
     @property
     def is_armed(self) -> bool:
-        """True if BPS204 pulse generation is armed.
+        """Check if the BPS204 pulse generation is armed.
 
         Simply returns ``LangerBPS204.is_armed``.
-        """
-        return self.bps204.is_armed
 
-    def _get_pulse_width(self) -> float:
+        Returns:
+            True if armed, False otherwise.
+        """
+        return self._bps204.is_armed
+
+    @property
+    def pulse_width(self) -> float:
+        """Get the width of the generated pulse.
+
+        Returns:
+            The pulse width in nanoseconds.
+        """
         return 10.0  # From probe datasheet (valid for ICI-DP HH150/250/500/1000)
 
     # ---------------------------------------------------------------------------- #
     #                                Trigger delay                                 #
     # ---------------------------------------------------------------------------- #
     def _get_trigger_delay(self) -> float:
-        return self.bps204._get_main_trigger_delay() * 0.7
+        """Get the current trigger delay.
+
+        Returns:
+            The trigger delay in nanoseconds.
+        """
+        return self._bps204._get_main_trigger_delay() * 0.7
 
     def _set_trigger_delay(self, value: float) -> None:
+        """Set the trigger delay.
+
+        Args:
+            value: The trigger delay in nanoseconds.
+        """
         closest_steps = int(round((value - 105.0) / 0.7))
         logging.debug(
             f"Rounding trigger delay of {value} ns to {closest_steps} steps (approx: {closest_steps * 0.7 + 105} ns)"
             " Actual delay should be measured!"
         )
-        self.bps204._set_main_trigger_delay(closest_steps)
+        self._bps204._set_main_trigger_delay(closest_steps)
 
     # ---------------------------------------------------------------------------- #
     #                                Trigger mode                                  #
@@ -919,7 +1001,8 @@ class BPS204_PulseGenerator(PulseGenerator):
 
         The following trigger modes are supported:
 
-            * :class:`~.Continuous`: Free-running mode (requires ``frequency`` property).
+            * :class:`~.Continuous`: Free-running mode (requires
+              ``frequency`` property).
             * :class:`~.EdgeTrigger`: (only ``slope="rising"``). BPS SYNC input.
 
               A single rising edge on the BPS SYNC line can trigger one or two
@@ -945,86 +1028,98 @@ class BPS204_PulseGenerator(PulseGenerator):
               Similar to probe trigger single cable, but the in double pulse mode,
               the trigger for the first pulse is expected on the SYNC 1 line
               and the trigger for the second pulse is expected on the SYNC 2 line.
+
+        Returns:
+            The current trigger mode of the BPS 204.
         """
         return super().trigger_mode
 
     def _get_trigger_mode(self) -> trigger_modes.TriggerMode:
-        val = self.bps204._get_trigger_mode()
+        """Get the current trigger mode object.
+
+        Returns:
+            The trigger mode object.
+        """
+        val = self._bps204._get_trigger_mode()
         if val == 0:
             return trigger_modes.Continuous(
-                frequency=self.bps204._get_pulse_frequency()
+                frequency=self._bps204._get_pulse_frequency()
             )
         elif val == 1:
-            return trigger_modes.EdgeTrigger(
-                slope="rising", level=self.bps204._get_trigger_level()
-            )
+            return trigger_modes.EdgeTrigger(slope="rising")
         elif val == 2:
             return BPSDoubleTrigger()
         elif val == 3:
-            return ProbeTriggerSingle()
+            return BPSProbeTriggerSingle()
         elif val == 4:
-            return ProbeTriggerDual()
+            return BPSProbeTriggerDual()
         else:
             raise RuntimeError(f"BPS204 is in unknown trigger mode {val}")
 
     def _set_trigger_mode(self, value: trigger_modes.TriggerMode) -> None:
+        """Set the trigger mode.
+
+        Args:
+            value: The trigger mode object to set.
+        """
         trig_type = type(value)
 
         if trig_type is trigger_modes.Continuous:
             if isinstance(value, trigger_modes.Continuous):
-                if (
-                    value.frequency < self.bps204._get_pulse_frequency_minimum()
-                    or value.frequency > self.bps204._get_pulse_frequency_maximum()
-                ):
-                    raise ValueError(
-                        f"Frequency {value.frequency} is outside the supported range of "
-                        f"{self.bps204._get_pulse_frequency_minimum()} to "
-                        f"{self.bps204._get_pulse_frequency_maximum()}"
-                    )
-                self.bps204._set_pulse_frequency(value.frequency)
-            self.bps204._set_trigger_mode(0)
+                self._bps204._set_pulse_frequency(value.frequency)
+            self._bps204._set_trigger_mode(0)
         elif trig_type is trigger_modes.EdgeTrigger:
-            self.bps204._set_trigger_mode(1)
+            self._bps204._set_trigger_mode(1)
         elif trig_type is BPSDoubleTrigger:
             if self.num_pulses == 1:
                 logging.warning(
-                    "BPS204 is in single pulse mode, BPS_DOUBLE_TRIGGER mode will be equivalent to normal RisingEdge triggger. "
+                    "BPS204 is in single pulse mode, BPS_DOUBLE_TRIGGER mode will be equivalent to normal RisingEdge trigger. "
                     "Set num_pulses to 2 to enable double pulses."
                 )
             logging.warning(
                 "Setting BPS204 to double trigger mode means that two trigger pulses are required on the BPS204 SYNC line."
                 "The `pulsegen.pulse_distance` parameter is ignored in this mode."
             )
-            self.bps204._set_trigger_mode(2)
-        elif trig_type is ProbeTriggerSingle:
+            self._bps204._set_trigger_mode(2)
+        elif trig_type is BPSProbeTriggerSingle:
             logging.warning(
                 "Setting BPS204 to probe trigger single cable mode means that the EM pulses are directly triggered on the probe."
                 "The BPS204 pulse generator is not used in this mode."
             )
-            self.bps204._set_trigger_mode(3)
-        elif trig_type is ProbeTriggerDual:
+            self._bps204._set_trigger_mode(3)
+        elif trig_type is BPSProbeTriggerDual:
             logging.warning(
                 "Setting BPS204 to probe trigger dual cable mode means that the EM pulses are directly triggered on the probe."
                 "The BPS204 pulse generator is not used in this mode."
             )
-            self.bps204._set_trigger_mode(4)
+            self._bps204._set_trigger_mode(4)
 
     # ---------------------------------------------------------------------------- #
     #                                Number of pulses                              #
     # ---------------------------------------------------------------------------- #
     def _get_num_pulses(self) -> int:
-        if self.bps204._get_pulse_mode() == 1:
+        """Get the number of pulses configured.
+
+        Returns:
+            The number of pulses (1 or 2).
+        """
+        if self._bps204._get_pulse_mode() == 1:
             return 2
-        elif self.bps204._get_pulse_mode() == 0:
+        elif self._bps204._get_pulse_mode() == 0:
             return 1
         else:
             raise ValueError("Invalid pulse mode")
 
     def _set_num_pulses(self, value: int) -> None:
+        """Set the number of pulses.
+
+        Args:
+            value: The number of pulses (1 or 2).
+        """
         if value == 1:
-            self.bps204._set_pulse_mode(0)
+            self._bps204._set_pulse_mode(0)
         elif value == 2:
-            self.bps204._set_pulse_mode(1)
+            self._bps204._set_pulse_mode(1)
 
         self._num_pulses = value
 
@@ -1032,31 +1127,51 @@ class BPS204_PulseGenerator(PulseGenerator):
     #                                Pulse distance                                #
     # ---------------------------------------------------------------------------- #
     def _get_pulse_distance(self) -> float | list[float]:
-        steps = self.bps204._get_delta_trigger_delay()
+        """Get the distance between double pulses.
+
+        Returns:
+            The pulse distance in nanoseconds.
+        """
+        steps = self._bps204._get_delta_trigger_delay()
         print("current_steps: ", steps)
         return float(steps * 0.7 - 29 * 0.7)
 
     def _set_pulse_distance(self, value: float | list[float]) -> None:
+        """Set the distance between double pulses.
+
+        Args:
+            value: The pulse distance in nanoseconds.
+        """
         if isinstance(value, list):
             value = value[0]
         else:
             closest_steps = int(round(value / 0.7 + 29))
-            closest_steps = min(closest_steps, self.delta_trigger_delay_maximum)
-            closest_steps = max(closest_steps, self.delta_trigger_delay_minimum)
+            closest_steps = min(closest_steps, self._delta_trigger_delay_maximum)
+            closest_steps = max(closest_steps, self._delta_trigger_delay_minimum)
             logging.debug(
                 f"Rounding pulse distance of {value} ns to {closest_steps} steps (approx. {closest_steps * 0.7 - 29 * 0.7} ns)."
                 " Actual delay should be measured!"
             )
-            self.bps204._set_delta_trigger_delay(closest_steps)
+            self._bps204._set_delta_trigger_delay(closest_steps)
 
     # ---------------------------------------------------------------------------- #
     #                                Pulse frequency                               #
     # ---------------------------------------------------------------------------- #
     def _get_pulse_frequency(self) -> float:
-        return self.bps204._get_pulse_frequency()
+        """Get the frequency of the pulse generation.
+
+        Returns:
+            The pulse frequency in hertz.
+        """
+        return self._bps204._get_pulse_frequency()
 
     def _set_pulse_frequency(self, value: float) -> None:
-        self.bps204._set_pulse_frequency(value)
+        """Set the frequency of the pulse generation.
+
+        Args:
+            value: The pulse frequency in hertz.
+        """
+        self._bps204._set_pulse_frequency(value)
 
 
 @dataclass()
@@ -1065,10 +1180,10 @@ class BPSDoubleTrigger(trigger_modes.TriggerMode):
 
 
 @dataclass()
-class ProbeTriggerSingle(trigger_modes.TriggerMode):
+class BPSProbeTriggerSingle(trigger_modes.TriggerMode):
     """Trigger the EM pulses directly on the probe using a single cable."""
 
 
 @dataclass()
-class ProbeTriggerDual(trigger_modes.TriggerMode):
+class BPSProbeTriggerDual(trigger_modes.TriggerMode):
     """Trigger the EM pulses directly on the probe using a dual cable setup."""

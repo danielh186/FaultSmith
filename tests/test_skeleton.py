@@ -1,5 +1,4 @@
 import pytest
-
 from faultsmith.skeleton import fib, main
 
 __author__ = "Daniel Hahn"

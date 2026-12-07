@@ -11,6 +11,7 @@ target (e.g., halt, resume, step, memory read/write).
 __doc_title__ = "OpenOCD"
 
 import logging
+import re
 import socket
 import struct
 import subprocess
@@ -409,3 +410,59 @@ class OpenOCD:
             cmd += f" {hex(address)}"
 
         self.send_command(cmd)
+
+    @requires_connection
+    def get_all_registers(self) -> dict[str, dict[str, Any]]:
+        """Retrieve all CPU registers and parse their contents.
+
+        Returns:
+            A dictionary mapping register names to their details. Each register
+            dictionary contains:
+                - 'name' (str): The register name.
+                - 'size' (int): The register size in bits.
+                - 'value' (bytes | None): The register value, or None if unavailable.
+                - 'comment' (str | None): Additional comments, or None if unavailable.
+        """
+        response = self.send_command("reg")
+        pattern = re.compile(
+            r"^\(\d+\)\s+([a-zA-Z0-9_]+)\s*\(\/(\d+)\)"
+            r"(?:\s*\:\s*(?:0x)?([0-9a-fA-F]+))?(?:\s*\(([^)]+)\))?"
+        )
+
+        regs = {}
+        for line in response.splitlines():
+            line = line.strip()
+            match = pattern.search(line)
+            if match:
+                name = match.group(1)
+                size = int(match.group(2))
+                val_hex = match.group(3)
+                comment = match.group(4)
+
+                if val_hex is None:
+                    # OpenOCD sometimes omits values if they are not cached.
+                    # Force read the specific register to get its value.
+                    try:
+                        force_resp = self.send_command(f"reg {name} force")
+                        force_match = re.search(
+                            r"(?:\:\s*(?:0x)?([0-9a-fA-F]+))", force_resp
+                        )
+                        if force_match:
+                            val_hex = force_match.group(1)
+                    except Exception as e:
+                        logger.warning(f"Failed to force read register {name}: {e}")
+
+                if val_hex is not None:
+                    if len(val_hex) % 2 != 0:
+                        val_hex = "0" + val_hex
+                    value = bytes.fromhex(val_hex)
+                else:
+                    value = None
+
+                regs[name] = {
+                    "name": name,
+                    "size": size,
+                    "value": value,
+                    "comment": comment,
+                }
+        return regs

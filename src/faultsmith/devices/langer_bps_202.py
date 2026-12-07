@@ -25,16 +25,19 @@ from typing import Optional, override
 
 from faultsmith.drivers.signal_generation import trigger_modes
 
-from ..drivers.fault_injectors.emfi import EMFI_Injector
+from ..drivers.fault_injectors.emfi import EMFI_Injector, PulsePolarityMixin
 from ..drivers.misc import usb_utils
 from ..drivers.signal_generation.pulse_generator import (
+    MultiplePulsesMixin,
     PulseGenerator,
     PulseGeneratorCapabilities,
+    TriggerDelayMixin,
+    TriggerModeMixin,
 )
 from .abstract.device_base import Device, requires_connection
 
 
-class LangerBPS202(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-class)
+class LangerBPS202(Device, PulsePolarityMixin, EMFI_Injector):  # noqa: D101 (undocumented-public-class)
     def __init__(self) -> None:
         """Initialize class instance and load ``bps202.so`` shared library.
 
@@ -43,7 +46,7 @@ class LangerBPS202(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
 
         The following **udev rules** are requried for non-root users:
 
-        .. code-block::
+        .. code-block:: properties
             :caption: ``/etc/udev/rules.d/99-langer-bps202.rules``
 
             # Allow non-root users to read and write to the BPS202 USB device hardware
@@ -52,7 +55,7 @@ class LangerBPS202(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
             # Give world-write access to the unbind file for Langer BPS202 (change file permissions when device is plugged in)
             ACTION=="add", SUBSYSTEM=="usb", ATTRS{manufacturer}=="Langer EMV-Tech.", ATTRS{product}=="BPS202", RUN+="/bin/sh -c 'chmod 666 /sys%p/%k:1.*/driver/unbind'"
 
-        .. code-block::
+        .. code-block:: bash
             :caption: Don't forget to reload udev rules with:
 
             sudo udevadm control --reload-rules
@@ -926,7 +929,9 @@ class LangerBPS202(Device, EMFI_Injector):  # noqa: D101 (undocumented-public-cl
             self.arm()
 
 
-class BPS202_PulseGenerator(PulseGenerator):
+class BPS202_PulseGenerator(
+    MultiplePulsesMixin, TriggerDelayMixin, TriggerModeMixin, PulseGenerator
+):
     """Control BPS202 Pulse Generator via standardized PulseGenerator interface."""
 
     def __init__(self, bps202: LangerBPS202) -> None:  # noqa: D107 (undocumented-public-init)
@@ -989,7 +994,13 @@ class BPS202_PulseGenerator(PulseGenerator):
         """
         return self.bps202.is_armed
 
-    def _get_pulse_width(self) -> float:
+    @property
+    def pulse_width(self) -> float:
+        """Get the width of the generated pulse.
+
+        Returns:
+            The pulse width in nanoseconds.
+        """
         return 10.0  # From probe datasheet (valid for ICI-DP HH150/250/500/1000)
 
     # ---------------------------------------------------------------------------- #
