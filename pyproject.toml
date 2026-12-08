@@ -1,0 +1,169 @@
+[build-system]
+requires = ["setuptools>=77", "setuptools-scm>=8"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "faultsmith"
+dynamic = ["version"]
+description = "Toolkit designed to simplify fault-injection research across hardware and software systems."
+readme = "README.rst"
+requires-python = ">=3.12"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE.txt"]
+authors = [
+    { name = "Daniel Hahn", email = "daniel-hahn-git@vodafonemail.de" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = []
+
+[project.urls]
+Documentation = "https://github.com/danielh186/FaultSmith"
+Source = "https://github.com/danielh186/FaultSmith"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "ty",
+    "pre-commit",
+    "pydoclint",
+]
+docs = [
+    "sphinx>=7.0",
+    "sphinx-rtd-theme",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+exclude = ["tests"]
+
+[tool.setuptools_scm]
+version_scheme = "no-guess-dev"
+
+[tool.pytest.ini_options]
+# Pass `--cov` explicitly when you want coverage (avoids slowing down runs and breaking breakpoints)
+addopts = ["--strict-markers", "-ra", "--tb=short"]
+norecursedirs = ["dist", "build", "scripts", "gitignore-dir"]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "hil: Hardware-in-the-loop tests requiring physical devices (opt-in via --run-hil)",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["faultsmith"]
+
+[tool.coverage.paths]
+source = [
+    "src/",
+    "*/site-packages/",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if self\\.debug",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if 0:",
+    "if __name__ == .__main__.:",
+]
+
+[tool.ruff]
+exclude = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "gitignore-dir",
+    "node_modules",
+    "site-packages",
+    "venv",
+]
+line-length = 88
+indent-width = 4
+target-version = "py312"
+
+[tool.ruff.lint]
+preview = true  # Enable preview features (like DOC and CPY)
+select = [
+    "E4", "E7", "E9",  # Base pycodestyle
+    "W",               # Warnings (like W505: doc-line-too-long)
+    "F",               # Pyflakes
+    "D",               # pydocstyle
+    "DOC",             # pydoclint (validates docstring vs signature)
+    "I",               # isort
+    "ANN",             # flake8-annotations (Type hints)
+    "B",               # flake8-bugbear (Best practices)
+    "UP",              # pyupgrade (Keeps syntax modern for py312+)
+    "CPY",             # Check for copyright headers in all files
+]
+ignore = [
+    "ANN401",  # Allow Any when a narrower type is genuinely impossible.
+    "DOC501",  # Do not require every explicitly raised exception to be listed.
+    "DOC502",  # Required because property setter exceptions live on the getter.
+]
+fixable = ["ALL"]
+unfixable = []
+dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.pycodestyle]
+max-doc-length = 88
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.pydoclint]
+style = "google"
+check-return-types = false
+check-arg-order = true
+allow-init-docstring = true
+ignore-private-class-attributes = false
+ignore-underscore-only-class-attributes = false
+ignore-special-dunder-class-attributes = false
+skip-checking-raises = true
+arg-type-hints-in-signature = true
+arg-type-hints-in-docstring = false
+check-class-attributes = false
+
+[tool.ty.environment]
+root = ["src", "."]
+python = ".venv"
+
+[tool.ty.src]
+include = ["src", "tests"]
