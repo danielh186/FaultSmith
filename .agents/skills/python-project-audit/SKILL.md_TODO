@@ -1,0 +1,72 @@
+---
+name: python-project-audit
+description: >-
+  Audits a Python project for outdated packaging, legacy configuration files,
+  redundant tooling, EOL Python version targets, and dependency hygiene issues.
+  Use when the user asks to review, modernize, or check a Python repository for
+  legacy config or outdated best practices.
+---
+
+# Python Project Setup & Config Audit
+
+Perform a thorough, read-only audit of the repository's packaging, tooling, and
+configuration against current Python best practices before proposing changes.
+
+## Step 1: Inventory the Project
+
+Inspect the repository root, CI directories, and package entry point:
+
+1. List top-level files, `.github/workflows/`, `.gitlab-ci*`, and any
+   `docs/requirements*` or `Makefile` / `justfile`.
+2. Read all present packaging and tool configs:
+   - `pyproject.toml`, `setup.cfg`, `setup.py`, `MANIFEST.in`
+   - `requirements*.txt`, `uv.lock`, `poetry.lock`, `pdm.lock`
+   - `tox.ini`, `noxfile.py`, `Makefile`, `justfile`
+   - `.pre-commit-config.yaml`, `.ruff.toml`, `.flake8`, `.isort.cfg`, `.coveragerc`, `.mypy.ini`
+   - `.readthedocs.yml`, CI workflows, `.gitignore`
+   - `src/<pkg>/__init__.py` (or `<pkg>/__init__.py`) for version/compat shims
+3. Check the active Python version and installed tooling (`uv`, `python`, `make`, `just`) without modifying the environment.
+
+## Step 2: Check Against Current Best Practices
+
+Evaluate the project across these six areas, citing exact files and line numbers:
+
+1. **Packaging & Metadata (`pyproject.toml`)**
+   - Is metadata still in `setup.cfg` / `setup.py` instead of PEP 621 `[project]`?
+   - Are deprecated keys present (`zip_safe`, `platforms`, legacy `license = {text = ...}` with `license-files`, `setuptools_scm[toml]`)?
+   - Can tool configs (`.coveragerc`, `[tool:pytest]`, `.ruff.toml`) be consolidated into `pyproject.toml`?
+2. **Dead / Superseded Config Leftovers**
+   - Obsolete configs replaced by newer tools (e.g., `.isort.cfg`, `[flake8]`, `black`, `pyupgrade` hooks when `ruff` already covers them).
+   - Scaffold leftovers (`[pyscaffold]`, `[devpi:upload]`, `test_skeleton.py`), inactive CI files (`*_inactive`), or stale virtualenvs (`.venv_old/`).
+3. **Dependency Hygiene**
+   - Duplicated dependency lists across `requirements*.txt`, `setup.cfg`, and `pyproject.toml`.
+   - Use of PEP 735 `[dependency-groups]` (`dev`, `docs`) vs `[project.optional-dependencies]`.
+   - Presence and freshness of a lockfile (`uv.lock`), and whether runtime dependencies have sensible lower bounds.
+4. **Python Version & Compatibility Shims**
+   - Compare `requires-python`, linter `target-version`, CI/RTD Python versions, and actual stdlib/typing features used in source code (e.g., `typing.override` requires 3.12+).
+   - Flag EOL Python targets and obsolete shims (e.g., `importlib-metadata; python_version<"3.8"`, `sys.version_info` guards, unnecessary `from __future__ import annotations` or `Optional[X]` if targeting 3.10+).
+5. **Tooling, Task Running & Pre-commit**
+   - Check whether `tox` / `nox` is actually used for multi-environment matrix testing or just as a slow single-env task runner replaceable by `uv` + `Makefile`/`justfile`.
+   - Flag hardcoded paths in `.pre-commit-config.yaml` (e.g., `.venv/bin/...`), outdated hook revs, or overlapping linters.
+   - Flag always-on `--cov` in pytest `addopts` (slows local runs and breaks IDE debuggers).
+6. **CI & Docs Integration**
+   - Outdated GitHub Actions versions, Ubuntu/Python runners, or RTD config.
+
+## Step 3: Report Findings
+
+Present a concise, actionable report grouped into:
+1. **Outdated / High-Impact Fixes** (with clickable file links)
+2. **Minor Cleanups / Optional Improvements**
+3. **Tooling Tradeoffs** (e.g., `tox` vs `uv`, `Makefile` vs `justfile`) — explain *why* for this specific repo rather than giving generic advice.
+
+**Do not edit files during the audit** unless the user explicitly asked to apply fixes right away.
+
+## Step 4: If Asked to Apply Fixes
+
+1. Check `git status` and inspect existing `.venv` packages before syncing so unlisted lab/dev packages aren't silently wiped.
+2. Apply changes cleanly and remove obsolete files + their `.gitignore` exceptions.
+3. Verify every changed layer:
+   - Package build / editable install (`uv build` or `pip install -e . --no-deps`)
+   - Package version resolution (`import <pkg>; print(<pkg>.__version__)`)
+   - Linter, type checker, and test discovery (`ruff check`, `ty check` / `mypy`, `pytest`)
+   - Confirm no new errors were introduced by bumping `requires-python` or `target-version`.
