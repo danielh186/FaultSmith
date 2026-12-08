@@ -1,0 +1,5 @@
+# Local Hardware-in-the-Loop (HIL) test configuration template.
+#
+# Copy this file to `.hil.toml` (gitignored) and fill in values for your local
+# lab setup. Environment variables (`FAULTSMITH_HIL_*`) take precedence over
+# `.hil.toml`. Device-specific sections are added alongside each device driver.
