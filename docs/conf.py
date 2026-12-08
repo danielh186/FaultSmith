@@ -1,3 +1,6 @@
+# Copyright 2025 Daniel Hahn
+"""Sphinx configuration for the faultsmith documentation."""
+
 # This file is execfile()d with the current directory set to its containing dir.
 #
 # This file only contains a selection of the most common options. For a full
@@ -7,11 +10,15 @@
 # All configuration values have a default; values that are commented out
 # serve to show the default.
 
+import ast
 import os
-import sys
+import pathlib
 import shutil
+import sys
+from datetime import date
+from typing import Any
+
 from sphinx.application import Sphinx
-from typing import Any, Optional, TypeVar, get_type_hints, get_origin, get_args
 
 # -- Path setup --------------------------------------------------------------
 
@@ -30,10 +37,7 @@ sys.path.insert(0, os.path.join(__location__, "../src"))
 # setup.py install" in the RTD Advanced Settings.
 # Additionally it helps us to avoid running apidoc manually
 
-try:  # for Sphinx >= 1.7
-    from sphinx.ext import apidoc
-except ImportError:
-    from sphinx import apidoc
+from sphinx.ext import apidoc
 
 output_dir = os.path.join(__location__, "api")
 module_dir = os.path.join(__location__, "../src/faultsmith")
@@ -54,38 +58,46 @@ try:
 
     apidoc.main(args)
 except Exception as e:
-    print("Running `sphinx-apidoc` failed!\n{}".format(e))
+    print(f"Running `sphinx-apidoc` failed!\n{e}")
 
 
 # -- Custom Device & Driver Page Generation -------------------------------------------
-import inspect
-import importlib
-import pathlib
-import shutil
-import os
-
 src_root_dir = (pathlib.Path(__location__) / "../src/faultsmith").resolve()
 docs_root_dir = pathlib.Path(__location__).resolve()
 
-import ast
 
-def get_doc_title(file_path):
+def get_doc_title(file_path: str | os.PathLike[str]) -> str | None:
+    """Return the ``__doc_title__`` constant of a Python file, if defined.
+
+    Args:
+        file_path: Path of the Python file to inspect.
+
+    Returns:
+        The value of ``__doc_title__``, or None if it is missing or the file
+        cannot be parsed.
+    """
     try:
         tree = ast.parse(pathlib.Path(file_path).read_text())
         for node in tree.body:
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if isinstance(target, ast.Name) and target.id == "__doc_title__":
-                        if isinstance(node.value, ast.Constant):
+                        if isinstance(node.value, ast.Constant) and isinstance(
+                            node.value.value, str
+                        ):
                             return node.value.value
-                        elif hasattr(node.value, "s"):  # For legacy support (ast.Str)
-                            return node.value.s
     except Exception:
         pass
     return None
 
 
-def generate_rsts(base_name):
+def generate_rsts(base_name: str) -> None:
+    """Generate reST pages for a package subtree under ``src/faultsmith``.
+
+    Args:
+        base_name: Name of the subpackage below ``src/faultsmith``, for example
+            ``devices`` or ``drivers``.
+    """
     # base_name might contain trailing slashes due to user edits, so strip it
     base_name = base_name.strip("/")
     src_base_dir = src_root_dir / base_name
@@ -123,7 +135,9 @@ def generate_rsts(base_name):
             init_file = pathlib.Path(root) / "__init__.py"
             custom_title = get_doc_title(init_file) if init_file.exists() else None
             heading = (
-                custom_title if custom_title else rel_path.name.replace("_", " ").title()
+                custom_title
+                if custom_title
+                else rel_path.name.replace("_", " ").title()
             )
 
         index_content = f"{heading}\n" + "=" * len(heading) + "\n\n"
@@ -172,7 +186,8 @@ def generate_rsts(base_name):
 
             rst_file.write_text(rst_content)
 
-        # Write index.rst except for the top level (to avoid the redundant navigation level)
+        # Write index.rst except for the top level (to avoid the redundant
+        # navigation level)
         if not is_top_level and (has_items or "__init__.py" in files):
             index_rst.write_text(index_content)
 
@@ -183,7 +198,12 @@ print("Generated nested documentation for devices and drivers.", file=sys.stderr
 
 
 def setup(app: Sphinx) -> None:
-    app.add_css_file('custom.css') # Ignored by RTD tempate
+    """Register the custom CSS file and the autodoc docstring hook.
+
+    Args:
+        app: The Sphinx application object.
+    """
+    app.add_css_file("custom.css")  # Ignored by RTD template
     app.connect("autodoc-process-docstring", autodoc_process_docstring)
 
 
@@ -208,6 +228,13 @@ def autodoc_process_docstring(
 
     * Remove summary line from module (top of file docstrings)
 
+    Args:
+        app: The Sphinx application object.
+        what: The type of object being documented, such as ``module``.
+        name: The fully qualified name of the object.
+        obj: The object being documented.
+        options: The autodoc options in effect.
+        lines: The docstring lines, modified in place.
     """
     # Remove summary line from module (top of file) docstring
     if what == "module" and len(lines) > 1:
@@ -275,7 +302,16 @@ master_doc = "index"
 
 # General information about the project.
 project = "faultsmith"
-copyright = "2025, Daniel Hahn"
+# Start year is fixed; the end year is the year of the docs build. If both are
+# the same (built in 2025), only one year is shown.
+_copyright_start = 2025
+_copyright_end = date.today().year
+_copyright_years = (
+    str(_copyright_start)
+    if _copyright_end == _copyright_start
+    else f"{_copyright_start}–{_copyright_end}"
+)
+copyright = f"{_copyright_years}, Daniel Hahn"
 
 # The version info for the project you're documenting, acts as replacement for
 # |version| and |release|, also used in various other places throughout the

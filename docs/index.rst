@@ -63,6 +63,7 @@ Contents
    :caption: Project Meta
 
    Contributions & Help <contributing>
+   Code Style Guidelines <style_guide>
    License <license>
    Authors <authors>
    Changelog <changelog>

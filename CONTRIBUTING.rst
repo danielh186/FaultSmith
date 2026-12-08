@@ -1,28 +1,3 @@
-.. todo:: THIS IS SUPPOSED TO BE AN EXAMPLE. MODIFY IT ACCORDING TO YOUR NEEDS!
-
-   The document assumes you are using a source repository service that promotes a
-   contribution model similar to `GitHub's fork and pull request workflow`_.
-   While this is true for the majority of services (like GitHub, GitLab,
-   BitBucket), it might not be the case for private repositories (e.g., when
-   using Gerrit).
-
-   Also notice that the code examples might refer to GitHub URLs or the text
-   might use GitHub specific terminology (e.g., *Pull Request* instead of *Merge
-   Request*).
-
-   Please make sure to check the document having these assumptions in mind
-   and update things accordingly.
-
-.. todo:: Provide the correct links/replacements at the bottom of the document.
-
-.. todo:: You might want to have a look on `PyScaffold's contributor's guide`_,
-
-   especially if your project is open source. The text should be very similar to
-   this template, but there are a few extra contents that you might decide to
-   also include, like mentioning labels of your issue tracker or automated
-   releases.
-
-
 ============
 Contributing
 ============
@@ -35,7 +10,7 @@ appreciated.
 
 If you are new to using git_ or have never collaborated in a project previously,
 please have a look at `contribution-guide.org`_. Other resources are also
-listed in the excellent `guide created by FreeCodeCamp`_ [#contrib1]_.
+listed in the excellent `guide created by FreeCodeCamp`.
 
 Please notice, all users and contributors are expected to be **open,
 considerate, reasonable, and respectful**. When in doubt, `Python Software
@@ -70,32 +45,14 @@ by adding missing information and correcting mistakes.
 
 ``faultsmith`` documentation uses Sphinx_ as its main documentation compiler.
 This means that the docs are kept in the same repository as the project code, and
-that any documentation update is done in the same way was a code contribution.
+that any documentation update is done in the same way as a code contribution.
+The documentation is written in reStructuredText_, and the API reference is
+generated from the Google-style docstrings in the source code.
 
-.. todo:: Don't forget to mention which markup language you are using.
+When working on documentation changes on your local machine, you can
+compile them using ``make`` (which invokes |uv|_ and Sphinx_)::
 
-    e.g.,  reStructuredText_ or CommonMark_ with MyST_ extensions.
-
-.. todo:: If your project is hosted on GitHub, you can also mention the following tip:
-
-   .. tip::
-      Please notice that the `GitHub web interface`_ provides a quick way of
-      propose changes in ``faultsmith``'s files. While this mechanism can
-      be tricky for normal code contributions, it works perfectly fine for
-      contributing to the docs, and can be quite handy.
-
-      If you are interested in trying this method out, please navigate to
-      the ``docs`` folder in the source repository_, find which file you
-      would like to propose changes and click in the little pencil icon at the
-      top, to open `GitHub's code editor`_. Once you finish editing the file,
-      please write a message in the form at the bottom of the page describing
-      which changes have you made and what are the motivations behind them and
-      submit your proposal.
-
-When working on documentation changes in your local machine, you can
-compile them using |tox|_::
-
-    tox -e docs
+    make docs
 
 and use Python's built-in web server for a preview in your web browser
 (``http://localhost:8000``)::
@@ -106,12 +63,6 @@ and use Python's built-in web server for a preview in your web browser
 Code Contributions
 ==================
 
-.. todo:: Please include a reference or explanation about the internals of the project.
-
-   An architecture description, design principles or at least a summary of the
-   main concepts will make it easy for potential contributors to get started
-   quickly.
-
 Submit an issue
 ---------------
 
@@ -119,47 +70,49 @@ Before you work on any non-trivial code contribution it's best to first create
 a report in the `issue tracker`_ to start a discussion on the subject.
 This often provides additional considerations and avoids unnecessary work.
 
-Create an environment
----------------------
+Prerequisites
+-------------
 
-Before you start coding, we recommend creating an isolated `virtual
-environment`_ to avoid any problems with your installed Python packages.
-This can easily be done via either |virtualenv|_::
+``faultsmith`` targets **Python 3.12+** on Linux and uses |uv|_ to manage the
+virtual environment, dependencies, and lockfile (``uv.lock``).
 
-    virtualenv <PATH TO VENV>
-    source <PATH TO VENV>/bin/activate
+Install |uv|_ if you do not already have it (see the official
+`uv installation guide`_)::
 
-or Miniconda_::
+    curl -LsSf https://astral.sh/uv/install.sh | sh
 
-    conda create -n faultsmith python=3 six virtualenv pytest pytest-cov
-    conda activate faultsmith
+GNU ``make`` is also used for convenient task shortcuts in ``Makefile`` (all
+commands can alternatively be run directly via ``uv run ...``).
 
-Clone the repository
---------------------
+Clone the repository and set up the environment
+-----------------------------------------------
 
-#. Create an user account on |the repository service| if you do not already have one.
+#. Create a user account on |the repository service| if you do not already have one.
 #. Fork the project repository_: click on the *Fork* button near the top of the
    page. This creates a copy of the code under your account on |the repository service|.
 #. Clone this copy to your local disk::
 
-    git clone git@github.com:YourLogin/faultsmith.git
-    cd faultsmith
+    git clone git@github.com:YourLogin/FaultSmith.git
+    cd FaultSmith
 
-#. You should run::
+#. Sync the virtual environment (``.venv``) with all runtime, development, and
+   documentation dependencies::
 
-    pip install -U pip setuptools -e .
+    uv sync --all-groups
 
-   to be able to import the package under development in the Python REPL.
+   (or simply ``make sync``). This creates ``.venv`` in the repository root,
+   installs ``faultsmith`` in editable mode, and installs the locked versions
+   of all runtime, ``dev`` (``pytest``, ``pytest-cov``, ``ruff``, ``ty``,
+   ``pre-commit``, ``pydoclint``), and ``docs`` (``sphinx``,
+   ``sphinx-rtd-theme``) dependencies defined in ``pyproject.toml`` and
+   ``uv.lock``.
 
-   .. todo:: if you are not using pre-commit, please remove the following item:
+#. Install the |pre-commit|_ git hook::
 
-#. Install |pre-commit|_::
+    uv run pre-commit install
 
-    pip install pre-commit
-    pre-commit install
-
-   ``faultsmith`` comes with a lot of hooks configured to automatically help the
-   developer to check the code being written.
+   ``faultsmith`` comes with hooks configured to automatically check the code
+   being committed. Pull requests that do not pass ``pre-commit`` will be rejected!
 
 Implement your changes
 ----------------------
@@ -170,27 +123,27 @@ Implement your changes
 
    and start making changes. Never work on the main branch!
 
-#. Start your work on this branch. Don't forget to add docstrings_ to new
-   functions, modules and classes, especially if they are part of public APIs.
+#. Start your work on this branch. Follow the project's detailed formatting,
+   typing, and docstring conventions in :ref:`style-guide` (``STYLE_GUIDE.rst``).
+   Don't forget to add docstrings_ to new functions, modules and classes,
+   especially if they are part of public APIs. Docstrings use the
+   **Google style** with reStructuredText markup, enforced by ``ruff`` and
+   ``pydoclint``. Type annotations are checked by ``ty``.
 
 #. Add yourself to the list of contributors in ``AUTHORS.rst``.
 
-#. When you’re done editing, do::
+#. When you are done editing, do::
 
     git add <MODIFIED FILES>
     git commit
 
-   to record your changes in git_.
-
-   .. todo:: if you are not using pre-commit, please remove the following item:
-
    Please make sure to see the validation messages from |pre-commit|_ and fix
-   any eventual issues.
-   This should automatically use flake8_/black_ to check/fix the code style
-   in a way that is compatible with the project.
+   any eventual issues. The hooks are described in :ref:`dev-tools`.
 
    .. important:: Don't forget to add unit tests and documentation in case your
-      contribution adds an additional feature and is not just a bugfix.
+      contribution adds an additional feature or changes existing behavior.
+      Please ensure that the documentation stays clear and accurately reflects
+      your changes.
 
       Moreover, writing a `descriptive commit message`_ is highly recommended.
       In case of doubt, you can check the commit history with::
@@ -201,12 +154,140 @@ Implement your changes
 
 #. Please check that your changes don't break any unit tests with::
 
-    tox
+    make test
 
-   (after having installed |tox|_ with ``pip install tox`` or ``pipx``).
+.. _dev-tools:
 
-   You can also use |tox|_ to run several other pre-configured tasks in the
-   repository. Try ``tox -av`` to see a list of the available checks.
+Development tools
+-----------------
+
+The following tools make up the development workflow. All of them are
+configured in ``pyproject.toml`` (except ``pre-commit`` and ``make``), so no
+additional options are needed.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 32 50
+
+   * - Tool
+     - Purpose
+     - Configuration
+   * - ``uv``
+     - Virtual environment, dependency & lockfile manager, package builder
+     - ``pyproject.toml``, ``uv.lock``
+   * - ``ruff check``
+     - Linter (also sorts imports and checks docstrings/annotations)
+     - ``[tool.ruff]`` in ``pyproject.toml``
+   * - ``ruff format``
+     - Code formatter
+     - ``[tool.ruff.format]`` in ``pyproject.toml``
+   * - ``ty``
+     - Static type checker
+     - ``[tool.ty]`` in ``pyproject.toml``
+   * - ``pydoclint``
+     - Checks that docstrings (Google style) match function signatures
+     - ``[tool.pydoclint]`` in ``pyproject.toml``
+   * - ``pytest``
+     - Unit tests (pass ``--cov`` or run ``make test-cov`` for coverage)
+     - ``[tool.pytest.ini_options]``, ``[tool.coverage.*]`` in ``pyproject.toml``
+   * - ``pre-commit``
+     - Runs the checks above (plus generic file checks) on each commit
+     - ``.pre-commit-config.yaml``
+   * - ``make``
+     - Task runner shortcuts wrapping ``uv`` commands
+     - ``Makefile``
+
+Running the checks on every commit
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Once ``uv run pre-commit install`` has been executed, the hooks run
+automatically on staged files on each ``git commit``. To run them manually::
+
+    uv run pre-commit run --all-files       # every hook on every file
+    uv run pre-commit run ty --all-files    # a single hook
+
+The available hook ids are ``ruff-check``, ``ruff-format``, ``ty`` and
+``pydoclint``, besides the generic ones from ``pre-commit-hooks`` (trailing
+whitespace, end-of-file fixer, YAML/JSON checks, ...).
+
+Running the tools individually
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Run these from the root of the repository (``uv run`` automatically uses
+``.venv`` without requiring manual activation)::
+
+    uv run ruff check                           # lint (add --fix to auto-fix)
+    uv run ruff format                          # format the code
+    uv run ruff format --check --diff           # preview formatting changes
+    uv run ty check                             # type check src/ and tests/
+    uv run pydoclint --config=pyproject.toml src tests
+    uv run pytest                               # run unit tests (skips HIL tests)
+    uv run pytest --run-hil tests/hil           # run HIL tests for connected hardware
+    uv run pytest --cov=faultsmith --cov-report=term-missing
+    uv run pytest tests/unit/devices/test_chipshouter.py -k <NAME>
+    uv run pytest --pdb                         # drop into pdb on failure
+
+Unit vs. Hardware-in-the-Loop (HIL) tests
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The test suite is split into two layers under ``tests/``:
+
+* ``tests/unit/``: Fast, hardware-free tests that run by default via
+  ``uv run pytest`` / ``make test`` and in GitHub Actions CI.
+* ``tests/hil/``: Automated tests that talk to physical hardware (ChipSHOUTER,
+  Langer BPS 202/204, USB adapters). Every test under ``tests/hil/`` is
+  automatically marked with ``@pytest.mark.hil`` and **skipped by default**.
+
+To run HIL tests locally, pass ``--run-hil`` (or run ``make test-hil``). Any
+device that is not currently connected or configured is skipped automatically
+by its fixture. You can configure local device paths and USB serial numbers via
+environment variables (e.g., ``FAULTSMITH_HIL_CHIPSHOUTER_TTY``,
+``FAULTSMITH_HIL_USB_SERIAL``) or by copying ``.hil.toml.example`` to
+``.hil.toml`` (gitignored).
+
+Interactive lab testbenches (such as keypress control loops or notebooks) live
+outside ``tests/`` in ``scripts/testbenches/`` so ``pytest`` never collects them.
+
+``ty`` is configured to look up third-party packages in ``.venv`` via
+``[tool.ty.environment]`` in ``pyproject.toml``, and the ``pre-commit`` hook
+invokes ``uv run ty check``. If you keep your environment somewhere else, run
+``ty check --python <PATH TO VENV>``.
+
+Running tasks through Make
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``Makefile`` provides short wrappers around common ``uv`` commands::
+
+    make help           # list all available commands
+    make sync           # sync .venv with all dependency groups (dev + docs)
+    make test           # run unit tests (skips HIL tests)
+    make test-hil       # run HIL tests for connected hardware
+    make test-all       # run both unit and HIL tests
+    make test-cov       # run unit tests with coverage report
+    make test-matrix    # run pytest across Python 3.12, 3.13, 3.14 (isolated)
+    make lint           # run ruff check, ty, and pydoclint
+    make format         # format and auto-fix with ruff
+    make docs           # build the documentation (docs/_build/html)
+    make doctests       # run the doctests of the documentation
+    make linkcheck      # check the documentation for broken links
+    make build          # build the sdist and wheel into dist/
+    make clean          # remove build artifacts
+
+Extra arguments can be forwarded via ``ARGS``, for example::
+
+    make test ARGS="-k <NAME> --pdb"
+
+Managing dependencies
+~~~~~~~~~~~~~~~~~~~~~
+
+All dependencies are declared in ``pyproject.toml`` and locked in ``uv.lock``:
+
+* Add a runtime dependency: ``uv add <package>``
+* Add a dev tool: ``uv add --dev <package>``
+* Add a docs dependency: ``uv add --group docs <package>``
+* Upgrade locked versions: ``uv lock --upgrade``
+
+Commit both ``pyproject.toml`` and ``uv.lock`` whenever dependencies change.
 
 Submit your contribution
 ------------------------
@@ -218,11 +299,9 @@ Submit your contribution
 #. Go to the web page of your fork and click |contribute button|
    to send your changes for review.
 
-   .. todo:: if you are using GitHub, you can uncomment the following paragraph
-
-      Find more detailed information in `creating a PR`_. You might also want to open
-      the PR as a draft first and mark it as ready for review after the feedbacks
-      from the continuous integration (CI) system or any required fixes.
+   Find more detailed information in `creating a PR`_. You might also want to open
+   the PR as a draft first and mark it as ready for review after the feedbacks
+   from the continuous integration (CI) system or any required fixes.
 
 
 Troubleshooting
@@ -233,43 +312,26 @@ package:
 
 #. Make sure to fetch all the tags from the upstream repository_.
    The command ``git describe --abbrev=0 --tags`` should return the version you
-   are expecting. If you are trying to run CI scripts in a fork repository,
-   make sure to push all the tags.
-   You can also try to remove all the egg files or the complete egg folder, i.e.,
-   ``.eggs``, as well as the ``*.egg-info`` folders in the ``src`` folder or
-   potentially in the root of your project.
+   are expecting (``setuptools-scm`` derives the package version from git tags).
+   If you are trying to run CI scripts in a fork repository, make sure to push
+   all the tags.
+   You can also clear stale build metadata with ``make clean``.
 
-#. Sometimes |tox|_ misses out when new dependencies are added, especially to
-   ``setup.cfg`` and ``docs/requirements.txt``. If you find any problems with
-   missing dependencies when running a command with |tox|_, try to recreate the
-   ``tox`` environment using the ``-r`` flag. For example, instead of::
+#. If dependencies appear out of sync after pulling new changes or switching
+   branches, re-sync your environment with::
 
-    tox -e docs
+    uv sync --all-groups
 
-   Try running::
+#. `Pytest can drop you`_ into an interactive debugger session when a test
+   fails. Pass ``--pdb`` (for example ``uv run pytest -k <NAME> --pdb`` or
+   ``make test ARGS="-k <NAME> --pdb"``). Because ``--cov`` is not enabled by
+   default, IDE breakpoints also work out of the box.
 
-    tox -r -e docs
-
-#. Make sure to have a reliable |tox|_ installation that uses the correct
-   Python version (e.g., 3.7+). When in doubt you can run::
-
-    tox --version
-    # OR
-    which tox
-
-   If you have trouble and are seeing weird errors upon running |tox|_, you can
-   also try to create a dedicated `virtual environment`_ with a |tox|_ binary
-   freshly installed. For example::
-
-    virtualenv .venv
-    source .venv/bin/activate
-    .venv/bin/pip install tox
-    .venv/bin/tox -e all
-
-#. `Pytest can drop you`_ in an interactive session in the case an error occurs.
-   In order to do that you need to pass a ``--pdb`` option (for example by
-   running ``tox -- -k <NAME OF THE FALLING TEST> --pdb``).
-   You can also setup breakpoints manually instead of using the ``--pdb`` option.
+#. ``ty`` reports unresolved imports or missing attributes for a third-party
+   package (for example ``chipshouter``)? Make sure the package is installed in
+   ``.venv`` (run ``uv sync --all-groups``). If the package ships no type
+   information, suppress the individual diagnostic with a
+   ``# ty: ignore[<rule>]`` comment.
 
 
 Maintainer tasks
@@ -278,76 +340,58 @@ Maintainer tasks
 Releases
 --------
 
-.. todo:: This section assumes you are using PyPI to publicly release your package.
-
-   If instead you are using a different/private package index, please update
-   the instructions accordingly.
-
 If you are part of the group of maintainers and have correct user permissions
 on PyPI_, the following steps can be used to release a new version for
 ``faultsmith``:
 
-#. Make sure all unit tests are successful.
+#. Make sure all unit tests and linters pass (``make lint && make test``).
 #. Tag the current commit on the main branch with a release tag, e.g., ``v1.2.3``.
-#. Push the new tag to the upstream repository_, e.g., ``git push upstream v1.2.3``
-#. Clean up the ``dist`` and ``build`` folders with ``tox -e clean``
-   (or ``rm -rf dist build``)
-   to avoid confusion with old builds and Sphinx docs.
-#. Run ``tox -e build`` and check that the files in ``dist`` have
+#. Clean up old artifacts with ``make clean`` to avoid confusion with previous
+   builds and Sphinx docs.
+#. Run ``make build`` (``uv build``) and check that the files in ``dist/`` have
    the correct version (no ``.dirty`` or git_ hash) according to the git_ tag.
-   Also check the sizes of the distributions, if they are too big (e.g., >
-   500KB), unwanted clutter may have been accidentally included.
-#. Run ``tox -e publish -- --repository pypi`` and check that everything was
-   uploaded to PyPI_ correctly.
+   Also check the sizes of the distributions; if they are unexpectedly large
+   (e.g., > 500KB), unwanted clutter may have been accidentally included.
+   If something is wrong, delete the local tag (``git tag -d v1.2.3``), fix the
+   problem, and start again from step 2.
+#. Test uploading to TestPyPI with ``make publish``, then publish to PyPI_
+   with::
+
+    make publish PUBLISH_URL=https://upload.pypi.org/legacy/
+
+   and verify the release on PyPI_. PyPI does not accept a second upload of the same
+   version, so if the release turns out to be broken, a fix requires a new version.
+#. Push the tag to the upstream repository_, e.g., ``git push upstream v1.2.3``.
+   Only push once the release is verified, so that a failed release leaves no
+   public tag behind.
 
 
 
-.. [#contrib1] Even though, these resources focus on open source projects and
-   communities, the general ideas behind collaborating with other developers
-   to collectively create software are general and can be applied to all sorts
-   of environments, including private companies and proprietary code bases.
 
-
-.. <-- start -->
-.. todo:: Please review and change the following definitions:
 
 .. |the repository service| replace:: GitHub
 .. |contribute button| replace:: "Create pull request"
 
-.. _repository: https://github.com/<USERNAME>/faultsmith
-.. _issue tracker: https://github.com/<USERNAME>/faultsmith/issues
-.. <-- end -->
+.. _repository: https://github.com/danielh186/FaultSmith
+.. _issue tracker: https://github.com/danielh186/FaultSmith/issues
 
 
-.. |virtualenv| replace:: ``virtualenv``
 .. |pre-commit| replace:: ``pre-commit``
-.. |tox| replace:: ``tox``
+.. |uv| replace:: ``uv``
 
 
-.. _black: https://pypi.org/project/black/
-.. _CommonMark: https://commonmark.org/
 .. _contribution-guide.org: https://www.contribution-guide.org/
 .. _creating a PR: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request
 .. _descriptive commit message: https://chris.beams.io/posts/git-commit
 .. _docstrings: https://www.sphinx-doc.org/en/master/usage/extensions/napoleon.html
-.. _first-contributions tutorial: https://github.com/firstcontributions/first-contributions
-.. _flake8: https://flake8.pycqa.org/en/stable/
 .. _git: https://git-scm.com
-.. _GitHub's fork and pull request workflow: https://guides.github.com/activities/forking/
 .. _guide created by FreeCodeCamp: https://github.com/FreeCodeCamp/how-to-contribute-to-open-source
-.. _Miniconda: https://docs.conda.io/en/latest/miniconda.html
-.. _MyST: https://myst-parser.readthedocs.io/en/latest/syntax/syntax.html
 .. _other kinds of contributions: https://opensource.guide/how-to-contribute
 .. _pre-commit: https://pre-commit.com/
 .. _PyPI: https://pypi.org/
-.. _PyScaffold's contributor's guide: https://pyscaffold.org/en/stable/contributing.html
 .. _Pytest can drop you: https://docs.pytest.org/en/stable/how-to/failures.html#using-python-library-pdb-with-pytest
 .. _Python Software Foundation's Code of Conduct: https://www.python.org/psf/conduct/
-.. _reStructuredText: https://www.sphinx-doc.org/en/master/usage/restructuredtext/
+.. _reStructuredText: https://www.sphinx-doc.org/en/master/
 .. _Sphinx: https://www.sphinx-doc.org/en/master/
-.. _tox: https://tox.wiki/en/stable/
-.. _virtual environment: https://realpython.com/python-virtual-environments-a-primer/
-.. _virtualenv: https://virtualenv.pypa.io/en/stable/
-
-.. _GitHub web interface: https://docs.github.com/en/repositories/working-with-files/managing-files/editing-files
-.. _GitHub's code editor: https://docs.github.com/en/repositories/working-with-files/managing-files/editing-files
+.. _uv: https://docs.astral.sh/uv/
+.. _uv installation guide: https://docs.astral.sh/uv/getting-started/installation/
