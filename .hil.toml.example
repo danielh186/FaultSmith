@@ -1,0 +1,25 @@
+# Local Hardware-in-the-Loop (HIL) test configuration template.
+#
+# Copy this file to `.hil.toml` (which is gitignored) and adjust values for your
+# local lab setup. Environment variables take precedence over `.hil.toml`.
+
+[chipshouter]
+# Override with env: FAULTSMITH_HIL_CHIPSHOUTER_TTY
+tty_or_id = "NewAE_ChipSHOUTER_Serial"
+
+[langer_bps204]
+# Optional integer serial number; omit to connect to the first detected BPS 204.
+# Override with env: FAULTSMITH_HIL_BPS204_SERIAL
+# serial = 12345
+
+[usb]
+# USB serial adapter used by tests/hil/test_usb_utils_hil.py.
+# Override with env: FAULTSMITH_HIL_USB_SERIAL, FAULTSMITH_HIL_USB_VID,
+# FAULTSMITH_HIL_USB_PID, FAULTSMITH_HIL_USB_HUB, FAULTSMITH_HIL_USB_PORT,
+# FAULTSMITH_HIL_USB_TTY
+serial_id = ""
+vid = ""
+pid = ""
+expected_hub = ""
+expected_port = ""
+tty = ""
