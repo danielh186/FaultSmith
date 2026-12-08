@@ -77,11 +77,11 @@ class ChipShouter(TTYDevice, USBPower, EMFI_Injector):
             tty_or_id: Device path or USB serial ID. Defaults to
                 "NewAE_ChipSHOUTER_Serial".
         """
+        self.state = self._default_state.copy()
+
         TTYDevice.__init__(self, tty_or_id)  # resolves tty_or_id to self._tty
         USBPower.__init__(self, self._tty)
         EMFI_Injector.__init__(self)
-
-        self.state = self._default_state.copy()
 
     # ---------------------------------------------------------------------------- #
     #                              Device Base Methods                             #

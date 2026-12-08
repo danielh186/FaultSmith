@@ -123,8 +123,9 @@ from __future__ import annotations
 __doc_title__ = "Device Base"
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from functools import wraps
-from typing import Any, Callable, TypeVar, cast
+from typing import Any, TypeVar, cast
 
 
 class DeviceError(Exception):
@@ -169,7 +170,7 @@ class DeviceError(Exception):
 T = TypeVar("T")  # return type of the decorated function
 
 
-def handle_device_errors(
+def handle_device_errors[T](
     func: Callable[..., T], func_name: str | None = None
 ) -> Callable[..., T]:
     """Catch exceptions from device methods and wrap them in a DeviceError.
@@ -195,6 +196,12 @@ def handle_device_errors(
                 if getattr(self, "_is_recovering", False):
                     raise DeviceError(self, e) from e
 
+                # A device whose constructor failed is only half-built (no
+                # connection, possibly no tty), so recovery cannot work and
+                # would mask the real error. Surface the original exception.
+                if func_name == "__init__":
+                    raise DeviceError(self, e) from e
+
                 try:
                     # If the devices _handle_error function finishes normally,
                     # the decorator considers the error fully resolved.
@@ -209,7 +216,7 @@ def handle_device_errors(
     return cast(Callable[..., T], wrapper)
 
 
-def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
+def requires_connection[T](method: Callable[..., T]) -> Callable[..., T]:
     """Enforce that a device is connected before calling the decorated method.
 
     Checks the `is_connected` attribute of `self`. If the device is not connected,
@@ -235,7 +242,7 @@ def requires_connection(method: Callable[..., T]) -> Callable[..., T]:
     return cast(Callable[..., T], wrapper)
 
 
-def skip_error_handling(method: Callable[..., T]) -> Callable[..., T]:
+def skip_error_handling[T](method: Callable[..., T]) -> Callable[..., T]:
     """Exempt a method from automated device error handling.
 
     This decorator sets an internal flag on the method so that the
@@ -312,8 +319,8 @@ class Device(ABC):
             if name.startswith("__") and name != "__init__":
                 continue
 
-            # 2. Skip our own internal error handler to avoid infinite loops
-            if name == "_handle_error":
+            # 2. Skip internal error-handling/recovery methods to avoid infinite loops
+            if name in {"_handle_error", "_execute_recovery"}:
                 continue
 
             attr = getattr(cls, name)
