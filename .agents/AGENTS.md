@@ -3,6 +3,7 @@
 All development in the `faultsmith` project must comply with the following workspace rules:
 
 ## Code Style & Formatting (Python)
+
 - Code formatting, typing, docstrings, and spelling are strictly enforced by `pre-commit` hooks (`ruff`, `ty`, `pydoclint`, `codespell`, `typos`).
 - Follow the canonical Python style guide in [STYLE_GUIDE.rst](file://STYLE_GUIDE.rst).
 
