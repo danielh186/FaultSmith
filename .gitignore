@@ -3,8 +3,6 @@
 *.py[cod]
 *.so
 *.cfg
-!.isort.cfg
-!setup.cfg
 *.orig
 *.log
 *.pot
@@ -37,6 +35,7 @@ htmlcov/*
 junit*.xml
 coverage.xml
 .pytest_cache/
+.hil.toml
 
 # Build and docs folder/files
 build/*
@@ -56,4 +55,4 @@ MANIFEST
 .python-version
 
 
-gitignore-dir/*
+gitignore-dir/
