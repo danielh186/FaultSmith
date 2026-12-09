@@ -53,6 +53,17 @@ repos:
     language: system
     types: [python]
     files: ^(src|tests)/
+  - id: suppression-inline
+    name: suppressions need an inline reason
+    entry: uv run python -m scripts.suppression_policy.inline
+    language: system
+    types: [python]
+  - id: suppression-commit-msg
+    name: suppressions need a commit message bullet
+    entry: uv run python -m scripts.suppression_policy.commit_bullets commit-msg
+    language: system
+    stages: [commit-msg]
+    always_run: true
   - id: forbid-ai-co-author
     name: forbid AI co-author trailers
     entry: '(?i)^(co-authored-by|authored-by|assisted-by|generated-by)\s*:.*\b(claude|anthropic|gemini|copilot|cursor|openai|chatgpt|codex|aider|windsurf|antigravity|devin|jules)\b'

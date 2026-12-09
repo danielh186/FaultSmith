@@ -126,6 +126,9 @@ select = [
     "B",               # flake8-bugbear (Best practices)
     "UP",              # pyupgrade (Keeps syntax modern for py312+)
     "CPY",             # Check for copyright headers in all files
+    "PGH003",          # Blanket `type: ignore` (must name a rule)
+    "PGH004",          # Blanket `noqa` (must name a rule)
+    "RUF100",          # Unused `noqa` directive
 ]
 ignore = [
     "ANN401",  # Allow Any when a narrower type is genuinely impossible.
