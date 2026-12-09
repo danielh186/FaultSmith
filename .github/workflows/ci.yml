@@ -41,6 +41,22 @@ jobs:
       - name: Docstring check (pydoclint)
         run: uv run pydoclint --config=pyproject.toml src tests
 
+      - name: Suppression inline reasons
+        run: uv run python -m scripts.suppression_policy.inline --all
+
+      - name: Suppression commit message bullets
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # Check the pull request's own commits only. HEAD is the synthetic merge
+        # commit and base.sha goes stale when the base branch advances, so both
+        # would pull in commits that the pull request did not author. Two dots on
+        # purpose: three dots would list the base branch's new commits as well.
+        run: >-
+          uv run python -m scripts.suppression_policy.commit_bullets range
+          "origin/$BASE_REF..$HEAD_SHA"
+
   test:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest

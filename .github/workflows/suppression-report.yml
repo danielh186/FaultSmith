@@ -1,0 +1,67 @@
+name: Suppression report
+
+# Lists every linter / type-checker suppression added by a pull request in one
+# sticky comment. The comment is created or updated on every push and removed
+# when the pull request no longer adds suppressions.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: suppression-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: Suppression report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Build report
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          uv run --no-project --python 3.12 python -m scripts.suppression_policy.report \
+            --base "$BASE_SHA" --head "$HEAD_SHA" \
+            --repo-url "$REPO_URL" --sha "$HEAD_SHA" > report.md
+
+      # Pull requests from forks get a read-only token and cannot be commented on.
+      - name: Create, update, or remove the comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- suppression-report -->'
+          # Only the workflow's own comment (github-actions[bot]) counts. Change the
+          # login if the token is ever replaced by a PAT or a GitHub App.
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id" | head -n 1)
+          if [ -s report.md ]; then
+            if [ -n "$comment_id" ]; then
+              gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" \
+                --field body=@report.md > /dev/null
+            else
+              gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" \
+                --field body=@report.md > /dev/null
+            fi
+          elif [ -n "$comment_id" ]; then
+            gh api --method DELETE "repos/$REPO/issues/comments/$comment_id"
+          fi
