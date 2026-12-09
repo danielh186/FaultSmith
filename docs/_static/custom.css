@@ -1,0 +1,16 @@
+/* Prevent line breaks inside inline code literals */
+code.docutils.literal span.pre {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+}
+
+/* Widen Read the Docs main content column (default is 800px) */
+.wy-nav-content {
+    max-width: 1200px !important;
+}
+
+/* Allow text wrapping in Sphinx RTD tables instead of forcing horizontal scrollbars */
+.wy-table-responsive table td,
+.wy-table-responsive table th {
+    white-space: normal !important;
+}

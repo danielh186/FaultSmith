@@ -1,0 +1,57 @@
+# Temporary and binary files
+*~
+*.py[cod]
+*.so
+*.orig
+*.log
+*.pot
+__pycache__/
+.cache/
+.*.swp
+*/.ipynb_checkpoints/
+.DS_Store
+
+# Editor and IDE files
+.ropeproject
+.project
+.pydevproject
+.settings
+.idea
+.vscode
+tags
+
+# Packaging artifacts
+*.egg
+*.eggs/
+.installed.cfg
+*.egg-info/
+build/
+dist/
+sdist/
+MANIFEST
+
+# Tool caches, coverage, and local hardware config
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+junit*.xml
+.pytest_cache/
+.ruff_cache/
+.tox/
+.hil.toml
+
+# Generated documentation
+docs/api/
+docs/devices/
+docs/drivers/
+docs/_rst/
+docs/_build/
+
+# Virtual environments
+.venv*/
+.conda*/
+.python-version
+
+# Local scratch / reference directory
+gitignore-dir/
