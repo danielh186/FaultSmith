@@ -118,8 +118,8 @@ checked by ``ty`` across both ``src/`` and ``tests/``.
   module.
 * **Avoid blind ignores**: Do not silence type errors with ``# type: ignore``
   unless strictly necessary. For untyped third-party libraries where ``ty``
-  reports a diagnostic, use a targeted ``# ty: ignore[<rule>]`` comment (see
-  :ref:`suppressing-diagnostics`).
+  reports a diagnostic, use a targeted ``# ty: ignore[<rule>] - <reason>``
+  comment (see :ref:`suppressing-diagnostics`).
 
 
 Docstrings
@@ -229,17 +229,35 @@ Suppressing Diagnostics
 Avoid ``# noqa``, ``# type: ignore``, and ``# ty: ignore`` comments whenever
 possible. Use them only when a rule genuinely cannot be satisfied (for example,
 an unbreakable URL exceeding 88 characters in a docstring or an untyped
-third-party package):
+third-party package). Every suppression (including ``# pragma: no cover``)
+needs a specific rule, an inline reason, and a commit message bullet:
 
-* Always target a **specific** rule code and add a brief reason:
+* **Specific rule**: Name the rule code. Blanket ``# noqa`` and
+  ``# type: ignore`` are rejected.
+* **Inline reason**: Add `` - <reason>`` after the directive:
 
   .. code-block:: python
 
-      """See https://example.com/very/long/hardware/manual/reference."""  # noqa: W505
-      raw_handle = vendor_lib.open()  # ty: ignore[unresolved-attribute]
+      """See https://example.com/vendor/manual."""  # noqa: W505 - unbreakable URL
+      raw_handle = vendor_lib.open()  # ty: ignore[unresolved-attribute] - no stubs
 
-* Never disable linters globally for a whole file unless there is no local
-  alternative.
+* **Commit message bullet**: In the commit that adds the suppression, add one
+  body bullet per suppression with the repo-relative path and the exact line:
+
+  .. code-block:: text
+
+      - [suppression] W505 in src/faultsmith/api.py:42: unbreakable URL
+
+  Several rules at one location may share a bullet (``[suppression] E501, W505
+  in ...``). Wrap long bullets with two-space indented continuation lines.
+
+* **No file-wide disabling**: Never disable linters globally for a whole file
+  unless there is no local alternative.
+
+The ``suppression-inline`` and ``suppression-commit-msg`` hooks check these
+rules locally, CI re-checks every commit of a pull request, and a bot comment on
+the pull request lists all added suppressions. The checks only prove that a
+reason exists; reviewers judge whether it is a good one.
 
 Documentation Synchronization & Verification
 ============================================

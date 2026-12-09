@@ -207,9 +207,16 @@ automatically on staged files on each ``git commit``. To run them manually::
     uv run pre-commit run ty --all-files    # a single hook
 
 The available hook ids are ``ruff-check``, ``ruff-format``, ``ty``,
-``pydoclint``, ``codespell``, ``typos``, and ``forbid-ai-co-author``, besides
-the generic ones from ``pre-commit-hooks`` (trailing whitespace, end-of-file
-fixer, YAML/JSON checks, ...).
+``pydoclint``, ``codespell``, ``typos``, ``suppression-inline``,
+``suppression-commit-msg``, and ``forbid-ai-co-author``, besides the generic
+ones from ``pre-commit-hooks`` (trailing whitespace, end-of-file fixer,
+YAML/JSON checks, ...).
+
+The two ``suppression-*`` hooks require every ``# noqa``, ``# ty: ignore``,
+``# type: ignore`` and ``# pragma: no cover`` to carry an inline reason and a
+matching ``- [suppression] <rule> in <file>:<line>: <reason>`` bullet in the commit
+message (see :ref:`suppressing-diagnostics`). Pull requests additionally get
+an automatic comment that lists all added suppressions.
 
 Running the tools individually
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
