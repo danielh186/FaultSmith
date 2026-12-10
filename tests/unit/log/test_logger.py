@@ -367,7 +367,7 @@ def test_name_and_label_overrides_by_class_attribute() -> None:
     class _Sub(_Renamed):
         pass
 
-    class _Fixed:
+    class _StrayLabel:
         __log_label__ = "FixedLabel"
 
         def __init__(self, **kwargs: Any) -> None:
@@ -377,8 +377,8 @@ def test_name_and_label_overrides_by_class_attribute() -> None:
     assert _Sub(alias="left")._logger.source == "CS(left)"
     assert _Renamed(alias="left", name="X")._logger.source == "X(left)"
     assert _Renamed(alias="left", label="Y")._logger.source == "Y"
-    assert _Fixed(alias="left")._logger.source == "FixedLabel"
-    assert _Fixed(label="Z")._logger.source == "Z"
+    # ``__log_label__`` is no longer supported and must not hide the instance.
+    assert _StrayLabel(alias="left")._logger.source == "_StrayLabel(left)"
 
 
 def test_overridden_label_is_used_in_child_chain_and_links() -> None:
@@ -421,16 +421,16 @@ def test_invalid_overrides_are_rejected(
         get_logger(_Shouter(), parent=None, **kwargs)
 
 
-def test_invalid_class_attributes_are_rejected() -> None:
-    """Verify ``__log_name__`` and ``__log_label__`` are validated like arguments."""
+def test_invalid_log_name_attribute_is_rejected() -> None:
+    """Verify ``__log_name__`` is validated like the ``name`` argument."""
 
-    class _BadName:
+    class _EmptyName:
         __log_name__ = ""
 
-    class _BadLabel:
-        __log_label__ = 3
+    class _NonStrName:
+        __log_name__ = 3
 
     with pytest.raises(ValueError, match="__log_name__"):
-        get_logger(_BadName(), parent=None)
-    with pytest.raises(TypeError, match="__log_label__"):
-        get_logger(_BadLabel(), parent=None)
+        get_logger(_EmptyName(), parent=None)
+    with pytest.raises(TypeError, match="__log_name__"):
+        get_logger(_NonStrName(), parent=None)

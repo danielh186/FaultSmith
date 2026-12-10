@@ -432,19 +432,14 @@ def _resolve_label(
         label: Optional replacement for the whole label (argument).
 
     Returns:
-        The label: ``label``, else ``__log_label__``, else ``<name>(<alias or
-        instance>)`` or just ``<name>``, where ``<name>`` is ``name``, else
-        ``__log_name__``, else the class name.
+        The label: ``label``, else ``<name>(<alias or instance>)`` or just
+        ``<name>``, where ``<name>`` is ``name``, else ``__log_name__``, else
+        the class name.
     """
-    cls = type(owner)
-    if label is None:
-        label = getattr(cls, "__log_label__", None)
-        what = "__log_label__"
-    else:
-        what = "label"
     if label is not None:
-        return _checked_label(label, what)
+        return _checked_label(label, "label")
 
+    cls = type(owner)
     if name is None:
         name = getattr(cls, "__log_name__", None)
         what = "__log_name__"
@@ -487,8 +482,8 @@ def get_logger(
         name: Replaces the class-name part of the label (``name="CS"`` gives
             ``CS(left)``). Wins over the class attribute ``__log_name__``.
             Defaults to ``None``.
-        label: Replaces the whole label, ignoring ``alias``, ``instance``, ``name``,
-            and the class attribute ``__log_label__``. Defaults to ``None``.
+        label: Replaces the whole label, ignoring ``alias``, ``instance`` and
+            ``name``. Defaults to ``None``.
         logger_name: Explicit stdlib logger name override. Keeping this at default is
             strongly encouraged to keep the logger hierarchy (``faultsmith.*``) intact!
             Defaults to ``type(owner).__module__`` when ``None``.
@@ -505,8 +500,7 @@ def get_logger(
         Configured :class:`SourceLogger` wrapping the component's module logger.
 
     Raises:
-        TypeError: If ``name``, ``label``, ``__log_name__`` or ``__log_label__`` is
-            not a ``str``.
+        TypeError: If ``name``, ``label`` or ``__log_name__`` is not a ``str``.
         ValueError: If one of them is empty or contains
             :data:`~faultsmith.log.logger.SOURCE_SEPARATOR`.
     """
