@@ -292,16 +292,11 @@ The following example illustrates all major conventions together:
 
     from typing import override
 
-    from faultsmith.log import SourceLogger, get_logger
-
     from .abstract.device_base import Device
 
 
     class ExampleDevice(Device):
         """Controller for an example fault-injection hardware device."""
-
-        #: Component logger.
-        _logger: SourceLogger
 
         #: Serial port path for the connected device.
         _port: str
@@ -315,8 +310,7 @@ The following example illustrates all major conventions together:
             Args:
                 port: Device path under ``/dev``. Defaults to ``"/dev/ttyUSB0"``.
             """
-            super().__init__()
-            self._logger = get_logger(self, instance_id=port)
+            super().__init__(id=port)
             self._port = port
 
         @override
