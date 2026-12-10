@@ -290,14 +290,18 @@ The following example illustrates all major conventions together:
 
     __doc_title__ = "Example Device"
 
-    import logging
     from typing import override
+
+    from faultsmith.log import SourceLogger, get_logger
 
     from .abstract.device_base import Device
 
 
     class ExampleDevice(Device):
         """Controller for an example fault-injection hardware device."""
+
+        #: Component logger.
+        _logger: SourceLogger
 
         #: Serial port path for the connected device.
         _port: str
@@ -312,11 +316,12 @@ The following example illustrates all major conventions together:
                 port: Device path under ``/dev``. Defaults to ``"/dev/ttyUSB0"``.
             """
             super().__init__()
+            self._logger = get_logger(self, instance=port)
             self._port = port
 
         @override
         def connect(self) -> None:
-            logging.debug("Connecting to %s", self._port)
+            self._logger.debug("Connecting to %s", self._port)
 
         @property
         def voltage(self) -> int:

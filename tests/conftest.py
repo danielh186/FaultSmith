@@ -7,13 +7,30 @@ Provides the ``--run-hil`` CLI option, automatically marks every test inside
 that ``pytest`` and CI pipelines never fail when hardware is not connected.
 """
 
+import logging
 from pathlib import Path
 
 import pytest
 
+from faultsmith.log.testing import LogCapture
+
 pytest_plugins = ["pytester"]
 
 _HIL_DIR = (Path(__file__).parent / "hil").resolve()
+
+
+@pytest.fixture
+def fs_logs(caplog: pytest.LogCaptureFixture) -> LogCapture:
+    """Capture ``faultsmith`` logs at ``DEBUG`` with structured assertions.
+
+    Args:
+        caplog: Built-in pytest log capture fixture.
+
+    Returns:
+        :class:`~faultsmith.log.testing.LogCapture` helper wrapping ``caplog``.
+    """
+    caplog.set_level(logging.DEBUG, logger="faultsmith")
+    return LogCapture(caplog)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
