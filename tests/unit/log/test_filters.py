@@ -440,7 +440,7 @@ class _Driver:
             port: Serial device path.
         """
         self._logger = get_logger(
-            self, instance=port, logger_name=f"{_TEST_LOGGER}.driver"
+            self, instance_id=port, logger_name=f"{_TEST_LOGGER}.driver"
         )
 
     def send(self) -> None:
@@ -462,10 +462,13 @@ class _Shouter:
 
         Args:
             port: Serial device path.
-            name: Alias used in the source label.
+            name: Name shown in the source label instead of the port.
         """
         self._logger = get_logger(
-            self, alias=name, instance=port, logger_name=f"{_TEST_LOGGER}.device"
+            self,
+            instance_id=port,
+            label=f"_Shouter({name})",
+            logger_name=f"{_TEST_LOGGER}.device",
         )
         self.driver = _Driver(port)
 

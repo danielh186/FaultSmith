@@ -3,3 +3,14 @@
 # Copy this file to `.hil.toml` (gitignored) and fill in values for your local
 # lab setup. Environment variables (`FAULTSMITH_HIL_*`) take precedence over
 # `.hil.toml`. Device-specific sections are added alongside each device driver.
+
+[usb]
+# All values below must be quoted strings (e.g. vid = "10c4", not 0x10c4).
+# USB serial identifier string (required for USB HIL tests; env: FAULTSMITH_HIL_USB_SERIAL)
+serial_id = ""
+# Optional expected USB metadata and topology assertions:
+# vid = "10c4"          # env: FAULTSMITH_HIL_USB_VID
+# pid = "ea60"          # env: FAULTSMITH_HIL_USB_PID
+# expected_hub = "1-1"  # env: FAULTSMITH_HIL_USB_HUB
+# expected_port = "2"   # env: FAULTSMITH_HIL_USB_PORT
+# tty = "/dev/ttyUSB0"  # env: FAULTSMITH_HIL_USB_TTY
