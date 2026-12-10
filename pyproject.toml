@@ -125,6 +125,9 @@ select = [
     "ANN",             # flake8-annotations (Type hints)
     "B",               # flake8-bugbear (Best practices)
     "UP",              # pyupgrade (Keeps syntax modern for py312+)
+    "T20",             # flake8-print (Ban print() in library code)
+    "LOG",             # flake8-logging (Ban root logger calls & misuse)
+    "G",               # flake8-logging-format (Require lazy % formatting)
     "CPY",             # Check for copyright headers in all files
     "PGH003",          # Blanket `type: ignore` (must name a rule)
     "PGH004",          # Blanket `noqa` (must name a rule)
@@ -138,6 +141,9 @@ ignore = [
 fixable = ["ALL"]
 unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/**" = ["T20"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
