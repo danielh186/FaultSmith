@@ -18,11 +18,11 @@ class _DummyDevice:
         """Initialize the dummy device.
 
         Args:
-            name: Device alias.
+            name: Instance identifier shown in the source label.
         """
         self._logger = get_logger(
             self,
-            alias=name,
+            instance_id=name,
             logger_name="faultsmith.tests.dummy",
             parent=None,
         )

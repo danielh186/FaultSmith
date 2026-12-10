@@ -694,7 +694,7 @@ class InstanceFilter(RecordFilter):
 
     Objects are matched by identity (``is``) against the objects behind a
     record's link chain (see :func:`~faultsmith.log.record_link_chain`), so
-    labels and aliases do not matter. With ``children=True`` (the default) an
+    labels do not matter. With ``children=True`` (the default) an
     object also matches the records of every component it owns, such as a
     device's driver; with ``children=False`` only its own records.
 

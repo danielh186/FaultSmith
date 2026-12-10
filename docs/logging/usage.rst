@@ -50,7 +50,7 @@ FaultSmith logs through Python's standard :mod:`logging` module. If the words
 
        def __init__(self, port: str) -> None:
            self._logger = get_logger(
-               self, instance=port, logger_name="faultsmith.drivers.tty"
+               self, instance_id=port, logger_name="faultsmith.drivers.tty"
            )
            self.port = port
 
@@ -66,11 +66,11 @@ FaultSmith logs through Python's standard :mod:`logging` module. If the words
    class ChipSHOUTER:
        """Demo fault-injection device that owns a TtyDriver."""
 
-       def __init__(self, port: str, *, name: str) -> None:
+       def __init__(self, port: str, *, name: str | None = None) -> None:
            self._logger = get_logger(
                self,
-               alias=name,
-               instance=port,
+               instance_id=port,
+               label=f"ChipSHOUTER({name})" if name else None,
                logger_name="faultsmith.devices.chipshouter",
            )
            self.tty = TtyDriver(port)

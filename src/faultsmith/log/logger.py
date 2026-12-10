@@ -19,8 +19,8 @@ instance (:attr:`SourceLogger.source`, :func:`record_source`):
 
 .. code-block:: text
 
-   ChipSHOUTER(left)                               # class name + alias
    TtyDriver(/dev/ttyUSB0)                         # class name + instance id
+   ChipSHOUTER(left)                               # custom label (label=)
    ChipSHOUTER(left) > TtyDriver(/dev/ttyUSB0)     # owner > component
 
 The adapter is garbage-collected with its instance. The formatters in
@@ -74,12 +74,13 @@ Usage:
 
    class TtyDriver:
        def __init__(self, port: str) -> None:
-           self._logger = get_logger(self, instance=port)
+           self._logger = get_logger(self, instance_id=port)
 
 
    class ChipSHOUTER:
-       def __init__(self, port: str, *, name: str) -> None:
-           self._logger = get_logger(self, alias=name, instance=port)
+       def __init__(self, port: str, *, name: str | None = None) -> None:
+           label = f"ChipSHOUTER({name})" if name else None
+           self._logger = get_logger(self, instance_id=port, label=label)
            self.tty = TtyDriver(port)
 
        def arm(self) -> None:
@@ -87,7 +88,7 @@ Usage:
 
 
    left = ChipSHOUTER("/dev/ttyUSB0", name="left")
-   left._logger.source      # "ChipSHOUTER(left)" (alias wins over instance)
+   left._logger.source      # "ChipSHOUTER(left)" (label wins over instance_id)
    left.tty._logger.source  # "ChipSHOUTER(left) > TtyDriver(/dev/ttyUSB0)"
    left.arm()               # logs "state: idle → armed" from ChipSHOUTER(left)
 
@@ -329,6 +330,56 @@ class SourceLogger(logging.LoggerAdapter[logging.Logger]):
         """Instance this logger belongs to, or ``None`` if it is gone."""
         return self.owner_link.obj
 
+    def set_label(
+        self,
+        *,
+        instance_id: str | None = None,
+        name: str | None = None,
+        label: str | None = None,
+    ) -> None:
+        """Update this logger's :attr:`SourceLink.label` in place.
+
+        The label is rebuilt from the given arguments as :func:`get_logger`
+        would build it, so this is no partial update: every part that is not
+        passed is reset. For example, ``set_label(instance_id="/dev/ttyUSB1")``
+        replaces an earlier ``label=`` argument, and an earlier ``name=``
+        argument by the class name (or ``__log_name__``). Pass all parts that
+        should be kept.
+
+        Mutating :attr:`SourceLink.label` in place preserves the link's
+        identity, parent reference, and any child components' ownership chains.
+        Already-emitted records whose source is resolved lazily (such as
+        records buffered in :class:`~faultsmith.log.LogCapture`) will also
+        reflect the updated label when read afterwards.
+
+        Args:
+            instance_id: Instance identifier (e.g., ``"/dev/ttyUSB0"``). Empty or
+                whitespace-only values count as not set. Defaults to ``None``.
+            name: Optional replacement for the class-name part of the label.
+                Defaults to ``None``.
+            label: Optional replacement for the whole label, ignoring
+                ``instance_id`` and ``name``. Defaults to ``None``.
+
+        Raises:
+            RuntimeError: If ``label`` is ``None`` and :attr:`owner` is no
+                longer available to resolve the class label from.
+            TypeError: If any provided label component is not a ``str``.
+            ValueError: If ``name`` or ``label`` is empty or whitespace-only,
+                or contains :data:`~faultsmith.log.logger.SOURCE_SEPARATOR`.
+        """
+        if label is not None:
+            self.owner_link.label = _checked_label(label, "label")
+            return
+        owner = self.owner
+        if owner is None:
+            raise RuntimeError(
+                "Cannot resolve label without a live owner instance; "
+                "pass label= explicitly."
+            )
+        self.owner_link.label = _resolve_label(
+            owner, instance_id=instance_id, name=name, label=None
+        )
+
     @override
     def process(
         self,
@@ -414,11 +465,35 @@ def _checked_label(value: object, what: str) -> str:
     return text
 
 
+def _optional_label(value: object, what: str) -> str | None:
+    """Validate an optional label part, treating blank values as not set.
+
+    Unlike :func:`_checked_label`, the chain separator ``" > "`` is allowed.
+    It is bad practice in an instance id, because the console formatter
+    shortens long sources at that separator, but not an error.
+
+    Args:
+        value: The value to check: ``None``, a ``str``, or anything else.
+        what: Name of the setting, used in error messages.
+
+    Returns:
+        ``None`` if ``value`` is ``None``, empty or whitespace-only, otherwise
+        ``value`` without surrounding whitespace.
+
+    Raises:
+        TypeError: If ``value`` is neither ``None`` nor a ``str``.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(f"{what} must be a str, got {type(value).__name__}")
+    return value.strip() or None
+
+
 def _resolve_label(
     owner: object,
     *,
-    alias: str | None,
-    instance: str | None,
+    instance_id: str | None,
     name: str | None,
     label: str | None,
 ) -> str:
@@ -426,15 +501,14 @@ def _resolve_label(
 
     Args:
         owner: Component instance requesting a logger.
-        alias: Optional human-friendly alias.
-        instance: Optional technical identifier.
+        instance_id: Optional technical identifier.
         name: Optional replacement for the class-name part (argument).
         label: Optional replacement for the whole label (argument).
 
     Returns:
-        The label: ``label``, else ``<name>(<alias or instance>)`` or just
-        ``<name>``, where ``<name>`` is ``name``, else ``__log_name__``, else
-        the class name.
+        The label: ``label``, else ``<name>(<instance_id>)`` or just ``<name>``,
+        where ``<name>`` is ``name``, else ``__log_name__``, else the class
+        name.
     """
     if label is not None:
         return _checked_label(label, "label")
@@ -446,15 +520,14 @@ def _resolve_label(
     else:
         what = "name"
     component = cls.__name__ if name is None else _checked_label(name, what)
-    tag = alias or instance
+    tag = _optional_label(instance_id, "instance_id")
     return f"{component}({tag})" if tag else component
 
 
 def get_logger(
     owner: object,
     *,
-    instance: str | None = None,
-    alias: str | None = None,
+    instance_id: str | None = None,
     name: str | None = None,
     label: str | None = None,
     logger_name: str | None = None,
@@ -474,16 +547,15 @@ def get_logger(
 
     Args:
         owner: Component instance owning this logger (usually ``self``).
-        instance: Instance identifier (e.g., ``"/dev/ttyUSB0"``). Without it
-            and without ``alias``, the label is the bare class name. Defaults to
-            ``None``.
-        alias: Optional human-friendly alias (e.g., ``"left"``). Takes precedence
-            over ``instance`` in the rendered source label. Defaults to ``None``.
+        instance_id: Instance identifier (e.g., ``"/dev/ttyUSB0"``). Without it,
+            the label is the bare class name. Empty or whitespace-only values
+            count as not set. Defaults to ``None``.
         name: Replaces the class-name part of the label (``name="CS"`` gives
-            ``CS(left)``). Wins over the class attribute ``__log_name__``.
+            ``CS(/dev/ttyUSB0)``). Wins over the class attribute
+            ``__log_name__``. Defaults to ``None``.
+        label: Replaces the whole label, ignoring ``instance_id`` and ``name``
+            (e.g., ``label="ChipSHOUTER(left)"`` for a human-friendly name).
             Defaults to ``None``.
-        label: Replaces the whole label, ignoring ``alias``, ``instance`` and
-            ``name``. Defaults to ``None``.
         logger_name: Explicit stdlib logger name override. Keeping this at default is
             strongly encouraged to keep the logger hierarchy (``faultsmith.*``) intact!
             Defaults to ``type(owner).__module__`` when ``None``.
@@ -500,13 +572,13 @@ def get_logger(
         Configured :class:`SourceLogger` wrapping the component's module logger.
 
     Raises:
-        TypeError: If ``name``, ``label`` or ``__log_name__`` is not a ``str``.
-        ValueError: If one of them is empty or contains
+        TypeError: If ``instance_id``, ``name``, ``label`` or ``__log_name__``
+            is not a ``str``.
+        ValueError: If ``name``, ``label`` or ``__log_name__`` is empty or
+            whitespace-only, or contains
             :data:`~faultsmith.log.logger.SOURCE_SEPARATOR`.
     """
-    segment = _resolve_label(
-        owner, alias=alias, instance=instance, name=name, label=label
-    )
+    segment = _resolve_label(owner, instance_id=instance_id, name=name, label=label)
 
     resolved_parent = _find_parent_logger(owner) if parent == "auto" else parent
     owner_link = SourceLink(

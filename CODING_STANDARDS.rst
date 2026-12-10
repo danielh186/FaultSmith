@@ -316,7 +316,7 @@ The following example illustrates all major conventions together:
                 port: Device path under ``/dev``. Defaults to ``"/dev/ttyUSB0"``.
             """
             super().__init__()
-            self._logger = get_logger(self, instance=port)
+            self._logger = get_logger(self, instance_id=port)
             self._port = port
 
         @override

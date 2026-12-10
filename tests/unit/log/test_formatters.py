@@ -312,7 +312,7 @@ def test_concurrent_atomic_table_blocks_never_interleave() -> None:
         def __init__(self, idx: int) -> None:
             self._logger = get_logger(
                 self,
-                alias=f"w{idx}",
+                instance_id=f"w{idx}",
                 logger_name="faultsmith.tests.threaded",
                 parent=None,
             )
@@ -373,7 +373,7 @@ def test_custom_formatter_reads_owner_objects_from_chain() -> None:
     class _Shouter:
         def __init__(self, port: str) -> None:
             self.port = port
-            self._logger = get_logger(self, alias="left", name="CS")
+            self._logger = get_logger(self, instance_id="left", name="CS")
             self.tty = _Tty("/dev/ttyUSB7")
 
     shouter = _Shouter("/dev/ttyUSB0")
