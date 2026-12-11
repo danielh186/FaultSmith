@@ -2,7 +2,7 @@
 
 """Shared core primitives used by both FaultSmith devices and drivers."""
 
-from .errors import DeviceError, NotConnectedError, error_origin, tag_error
+from .errors import DeviceError, NotConnectedError, SDKError, error_origin, tag_error
 from .guards import requires_connection, tag_errors
 from .validation import (
     validate_finite_real,
@@ -16,6 +16,7 @@ from .validation import (
 __all__ = [
     "DeviceError",
     "NotConnectedError",
+    "SDKError",
     "error_origin",
     "requires_connection",
     "tag_error",
