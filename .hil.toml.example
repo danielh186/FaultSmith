@@ -53,3 +53,15 @@ args = []             # e.g. ["-f", "board/esp32c6-builtin.cfg"]
 # args = ["-f", "board/esp32c6-builtin.cfg", "-c", "adapter serial 11:22:33:44:55:66"]
 # reset_serial = "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_11:22:33:44:55:66-if00"
 # ram_address = 0x40850000
+
+[chipshouter]
+# Configure usb_port or serial to enable ChipSHOUTER HIL tests:
+# usb_port = "3-1.4"                     # env: FAULTSMITH_HIL_CHIPSHOUTER_USB_PORT
+# serial = "NewAE_ChipSHOUTER_Serial"    # env: FAULTSMITH_HIL_CHIPSHOUTER_SERIAL
+# Set to true only when the ChipSHOUTER USB port is on a PPPS-capable hub and
+# safe to power-cycle during HIL recovery tests (env: FAULTSMITH_HIL_CHIPSHOUTER_POWER_SWITCHING):
+# power_switching = false
+# WARNING: Setting endurance_iterations > 0 fires real HV pulses! Ensure a probe
+# tip is installed and clear of sensitive electronics before enabling.
+# endurance_iterations = 0               # env: FAULTSMITH_HIL_CHIPSHOUTER_ENDURANCE_ITERATIONS
+# endurance_voltage = 350.0              # env: FAULTSMITH_HIL_CHIPSHOUTER_ENDURANCE_VOLTAGE
