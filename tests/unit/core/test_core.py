@@ -5,7 +5,9 @@
 import pytest
 
 from faultsmith.core import (
+    DeviceError,
     NotConnectedError,
+    SDKError,
     error_origin,
     requires_connection,
     tag_error,
@@ -207,3 +209,30 @@ def test_tag_errors_decorator_on_disconnected_lifecycle_method() -> None:
     assert getattr(exc_info.value, "__notes__", []) == [
         "Source: _Connectable(port0) (_Connectable)"
     ]
+
+
+def test_sdk_error_subclasses_device_error() -> None:
+    """Verify ``SDKError`` subclasses ``DeviceError`` and preserves cause chaining."""
+    from faultsmith.devices.abstract import Device
+
+    class _DummyDevice(Device):
+        def connect(self) -> None:
+            pass
+
+        def disconnect(self) -> None:
+            pass
+
+        @property
+        def is_connected(self) -> bool:
+            return False
+
+    assert issubclass(SDKError, DeviceError)
+    dev = _DummyDevice(id="dev0")
+    cause = RuntimeError("vendor timeout")
+    err = SDKError(dev, "SDK call failed")
+    err.__cause__ = cause
+    assert isinstance(err, DeviceError)
+    assert err.device is dev
+    assert err.message == "SDK call failed"
+    assert str(err) == "[_DummyDevice(dev0)] SDK call failed"
+    assert err.__cause__ is cause
