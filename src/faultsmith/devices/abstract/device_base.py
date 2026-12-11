@@ -77,6 +77,7 @@ from types import TracebackType
 from typing import Self
 
 from faultsmith.core import DeviceError, NotConnectedError, requires_connection
+from faultsmith.drivers.power.power_switch import PowerSwitch
 from faultsmith.log import SourceLogger, get_logger
 
 
@@ -88,10 +89,13 @@ class Device(ABC):
     """
 
     #: Identifier of the device (e.g., serial number or port path), or ``""``.
-    _id: str = ""
+    _id: str
 
     #: Custom source label replacing ``ClassName(<id>)``, or ``None``.
-    _custom_label: str | None = None
+    _custom_label: str | None
+
+    #: Optional controllable power switch for this device, or ``None``.
+    power: PowerSwitch | None = None
 
     #: Structured component logger for this device instance.
     _logger: SourceLogger
@@ -157,8 +161,8 @@ class Device(ABC):
         """This device's own segment in the logging ownership chain.
 
         Defaults to ``ClassName(<id>)`` (or ``ClassName`` without an :attr:`id`).
-        Used to build :attr:`source` for log records,
-        :class:`~faultsmith.log.SourceFilter`, and error attribution.
+        Used to build :attr:`~faultsmith.log.SourceLogger.source` for log
+        records, :class:`~faultsmith.log.SourceFilter`, and error attribution.
 
         Setting a custom label updates the :attr:`_logger` in place
         and child components automatically pick up the new source string prefix.
@@ -172,19 +176,6 @@ class Device(ABC):
     @label.setter
     def label(self, value: str | None) -> None:
         self._apply_identity(self._id, value)
-
-    @property
-    def source(self) -> str:
-        """Full logging source string of the device (``owner > ... > label``).
-
-        Read directly from :attr:`_logger` (e.g., ``Rig > ChipShouter(left)``).
-        This string is emitted by all log formatters, matched by
-        :class:`~faultsmith.log.SourceFilter` and used to prefix
-        :class:`DeviceError`, :class:`NotConnectedError`, and tagged exception
-        notes. Changes to :attr:`id`, :attr:`label`, or any owner's label are
-        reflected immediately.
-        """
-        return self._logger.source
 
     def __enter__(self) -> Self:
         """Enter a ``with`` context, connecting automatically if disconnected.

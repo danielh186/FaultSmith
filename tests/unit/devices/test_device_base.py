@@ -2,18 +2,24 @@
 
 """Unit tests for :mod:`faultsmith.devices.abstract.device_base`."""
 
+import logging
 from typing import Any, override
 
 import pytest
 
-from faultsmith.core import NotConnectedError, error_origin
+from faultsmith.core import NotConnectedError, error_origin, tag_error
 from faultsmith.devices.abstract.device_base import (
     Device,
     DeviceError,
     requires_connection,
 )
-from faultsmith.devices.abstract.device_mixins import Resettable
+from faultsmith.devices.abstract.device_mixins import (
+    Recoverable,
+    Resettable,
+    recoverable,
+)
 from faultsmith.log import get_logger
+from faultsmith.log.testing import LogCapture
 
 
 class _ChildDriver:
@@ -90,11 +96,12 @@ class DummyDevice(Device):
 
 
 def test_identity_properties_and_logger_chain() -> None:
-    """Verify ``id``, ``label``, ``source`` and the log source chain."""
+    """Verify ``id``, ``label``, and the logger source chain."""
     default_dev = DummyDevice()
     assert default_dev.id == ""
     assert default_dev.label == "DummyDevice"
-    assert default_dev.source == "DummyDevice"
+    assert default_dev.power is None
+    assert default_dev._logger.source == "DummyDevice"
 
     id_only = DummyDevice(id="/dev/ttyUSB0")
     assert id_only.id == "/dev/ttyUSB0"
@@ -116,7 +123,7 @@ def test_identity_properties_and_logger_chain() -> None:
     assert comp.driver._logger.source == "CompositeDevice(0) > _ChildDriver(ch0)"
 
     class _Rig:
-        """Owner component creating a device, to check ``source`` vs. ``label``."""
+        """Owner component creating a device, to check logger source vs. ``label``."""
 
         def __init__(self) -> None:
             self._logger = get_logger(self, parent=None)
@@ -124,7 +131,7 @@ def test_identity_properties_and_logger_chain() -> None:
 
     rig = _Rig()
     assert rig.dev.label == "DummyDevice(x)"
-    assert rig.dev.source == "_Rig > DummyDevice(x)"
+    assert rig.dev._logger.source == "_Rig > DummyDevice(x)"
 
 
 def test_context_manager_lifecycle() -> None:
@@ -236,14 +243,21 @@ def test_abstract_contracts_enforced() -> None:
     class IncompleteResettable(DummyDevice, Resettable):
         """Missing reset implementation."""
 
+    class IncompleteRecoverable(DummyDevice, Recoverable):
+        """Missing _recover implementation."""
+
     incomplete_device_cls: Any = IncompleteDevice
     incomplete_resettable_cls: Any = IncompleteResettable
+    incomplete_recoverable_cls: Any = IncompleteRecoverable
 
     with pytest.raises(TypeError):
         incomplete_device_cls()
 
     with pytest.raises(TypeError):
         incomplete_resettable_cls()
+
+    with pytest.raises(TypeError):
+        incomplete_recoverable_cls()
 
 
 def test_mutable_id_and_label_update_logger_in_place() -> None:
@@ -328,3 +342,251 @@ def test_chain_separator_allowed_in_id_but_not_in_label() -> None:
         dev.label = "X > Y"
     assert dev.label == "DummyDevice(A > B)"
     assert dev._custom_label is None
+
+
+# ---------------------------------------------------------------------------- #
+#                             Recovery & @recoverable                          #
+# ---------------------------------------------------------------------------- #
+
+
+class _RecoverableDevice(DummyDevice, Recoverable):
+    """Test device with configurable failures and a recording ``_recover`` hook."""
+
+    def __init__(self, id: str = "R1") -> None:
+        super().__init__(id=id)
+        self.failures: list[Exception] = []
+        self.recover_failures: list[Exception] = []
+        self.recover_calls: list[Exception] = []
+        self.events: list[str] = []
+        self._voltage: int = 0
+        self.restore_voltage_in_recover: int | None = None
+
+    @override
+    def _recover(self, error: Exception) -> None:
+        self.recover_calls.append(error)
+        self.events.append("recover")
+        if self.recover_failures:
+            raise self.recover_failures.pop(0)
+        if self.restore_voltage_in_recover is not None:
+            self.voltage = self.restore_voltage_in_recover
+
+    @recoverable
+    @requires_connection
+    def perform(self) -> str:
+        """Perform an I/O operation that pops scripted failures.
+
+        Returns:
+            ``"ok"`` once no scripted failure remains.
+        """
+        self.events.append("perform")
+        if self.failures:
+            raise self.failures.pop(0)
+        return "ok"
+
+    @recoverable
+    @requires_connection
+    def outer_op(self) -> str:
+        """Call ``perform`` inside an outer ``@recoverable`` operation.
+
+        Returns:
+            Result of :meth:`perform`.
+        """
+        self.events.append("outer")
+        return self.perform()
+
+    @property
+    def voltage(self) -> int:
+        """Target voltage in volts."""
+        return self._voltage
+
+    @voltage.setter
+    @recoverable
+    @requires_connection
+    def voltage(self, value: int) -> None:
+        if not 0 <= value <= 500:
+            raise ValueError(f"{value} V outside 0..500 V")
+        self.events.append(f"set_voltage:{value}")
+        if self.failures:
+            raise self.failures.pop(0)
+        self._voltage = value
+
+
+class TestRecoverable:
+    """Tests for :class:`Recoverable` and :func:`recoverable`."""
+
+    def test_recoverable_without_mixin_raises_type_error(self) -> None:
+        """Verify ``@recoverable`` requires inheriting :class:`Recoverable`."""
+
+        class _MissingMixinDevice(DummyDevice):
+            @recoverable
+            @requires_connection
+            def fail(self) -> None:
+                raise TimeoutError("no reply")
+
+        dev = _MissingMixinDevice(id="NM1")
+        dev.connect()
+        with pytest.raises(TypeError, match="inherit from Recoverable"):
+            dev.fail()
+
+    def test_non_recoverable_errors_propagate_without_recovery(self) -> None:
+        """Verify ``ValueError``, bugs, and ``NotConnectedError`` skip recovery."""
+        dev = _RecoverableDevice()
+        with pytest.raises(NotConnectedError):
+            dev.perform()
+        assert dev.recover_calls == []
+
+        dev.connect()
+        with pytest.raises(ValueError, match="outside 0..500"):
+            dev.voltage = 1000
+        assert dev.recover_calls == []
+
+        dev.failures = [TypeError("bad call")]
+        with pytest.raises(TypeError, match="bad call"):
+            dev.perform()
+        assert dev.recover_calls == []
+
+    def test_transient_error_recovers_and_logs(self) -> None:
+        """Verify transient ``TimeoutError`` triggers recovery and logs WARNING/INFO."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.failures = [TimeoutError("no reply")]
+
+        with LogCapture(logger_name=dev._logger.logger.name) as logs:
+            assert dev.perform() == "ok"
+
+        assert len(dev.recover_calls) == 1
+        assert dev.events == ["perform", "recover", "perform"]
+        assert dev._recovery_depth == 0
+
+        warnings = logs.find(source="_RecoverableDevice(R1)", level=logging.WARNING)
+        infos = logs.find(source="_RecoverableDevice(R1)", level=logging.INFO)
+        assert len(warnings) == 1
+        assert "perform() failed (TimeoutError: no reply)" in warnings[0].getMessage()
+        assert len(infos) == 1
+        assert "succeeded after 1 recovery attempt" in infos[0].getMessage()
+
+    def test_recovery_exhausted_preserves_type_and_adds_note(
+        self, fs_logs: LogCapture
+    ) -> None:
+        """Verify exhausted recovery re-raises original type with a gave-up note."""
+        dev = _RecoverableDevice()
+        dev.max_recovery_attempts = 2
+        dev.connect()
+        final_err = TimeoutError("still dead")
+        dev.failures = [TimeoutError("first"), TimeoutError("second"), final_err]
+
+        with pytest.raises(TimeoutError) as exc_info:
+            dev.perform()
+
+        assert exc_info.value is final_err
+        assert len(dev.recover_calls) == 2
+        assert dev._recovery_depth == 0
+        notes = getattr(exc_info.value, "__notes__", [])
+        assert any("gave up after 2 recovery attempts in perform()" in n for n in notes)
+        warnings = fs_logs.find(source="_RecoverableDevice(R1)", level=logging.WARNING)
+        assert len(warnings) == 4  # 2 start warnings + 2 failed-attempt warnings
+
+    def test_failing_recover_counts_as_attempt_and_bugs_propagate(self) -> None:
+        """Verify recoverable error in ``_recover`` counts; bug propagates."""
+        dev = _RecoverableDevice()
+        dev.max_recovery_attempts = 2
+        dev.connect()
+        dev.failures = [TimeoutError("initial")]
+        dev.recover_failures = [OSError("reset timeout")]
+
+        assert dev.perform() == "ok"
+        assert len(dev.recover_calls) == 2
+
+        dev.failures = [TimeoutError("initial")]
+        dev.recover_failures = [AttributeError("broken recover")]
+        with pytest.raises(AttributeError, match="broken recover"):
+            dev.perform()
+        assert dev._recovery_depth == 0
+
+    def test_non_recoverable_error_during_recovery_keeps_original_fault(
+        self,
+    ) -> None:
+        """Verify a non-recoverable ``_recover`` error chains the original fault."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        original = TimeoutError("no reply")
+        dev.failures = [original]
+        dev.recover_failures = [LookupError("device gone after power cycle")]
+
+        with pytest.raises(LookupError, match="device gone") as exc_info:
+            dev.perform()
+
+        assert exc_info.value.__context__ is original
+        assert any(
+            "recovery attempt 1/3 in perform() after TimeoutError: no reply" in note
+            for note in exc_info.value.__notes__
+        )
+
+    def test_nested_recoverable_recovers_only_at_outer_level(self) -> None:
+        """Verify nested ``@recoverable`` calls retry the entire outer operation."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.failures = [TimeoutError("inner failure")]
+
+        assert dev.outer_op() == "ok"
+        assert len(dev.recover_calls) == 1
+        assert dev.events == ["outer", "perform", "recover", "outer", "perform"]
+
+    def test_recoverable_called_from_recover_does_not_recurse(self) -> None:
+        """Verify a ``@recoverable`` setter inside ``_recover`` won't recurse."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.restore_voltage_in_recover = 300
+        dev.failures = [TimeoutError("initial")]
+
+        assert dev.perform() == "ok"
+        assert dev.voltage == 300
+        assert len(dev.recover_calls) == 1
+        assert dev.events == ["perform", "recover", "set_voltage:300", "perform"]
+
+    def test_other_device_error_is_not_recovered(self) -> None:
+        """Verify a :class:`DeviceError` from another device skips recovery."""
+        other = DummyDevice(id="OTHER")
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.failures = [DeviceError(other, "other hardware fault")]
+
+        with pytest.raises(DeviceError, match="other hardware fault"):
+            dev.perform()
+        assert dev.recover_calls == []
+
+    def test_oserror_originating_from_other_device_is_not_recovered(self) -> None:
+        """Verify an ``OSError`` tagged with another :class:`Device` skips recovery."""
+        other = DummyDevice(id="OTHER")
+        dev = _RecoverableDevice()
+        dev.connect()
+        err = TimeoutError("other device timed out")
+        tag_error(err, other)
+        dev.failures = [err]
+
+        with pytest.raises(TimeoutError, match="other device timed out"):
+            dev.perform()
+        assert dev.recover_calls == []
+
+    def test_oserror_originating_from_driver_is_recovered(self) -> None:
+        """Verify an ``OSError`` tagged with a non-:class:`Device` driver recovers."""
+        driver = _ChildDriver("ch0")
+        dev = _RecoverableDevice()
+        dev.connect()
+        err = TimeoutError("driver I/O timeout")
+        tag_error(err, driver)
+        dev.failures = [err]
+
+        assert dev.perform() == "ok"
+        assert len(dev.recover_calls) == 1
+
+    def test_recoverable_property_setter_retries_with_same_value(self) -> None:
+        """Verify a ``@recoverable`` property setter retries on transient failure."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.failures = [DeviceError(dev, "readback mismatch")]
+
+        dev.voltage = 250
+        assert dev.voltage == 250
+        assert len(dev.recover_calls) == 1
+        assert dev.events == ["set_voltage:250", "recover", "set_voltage:250"]
