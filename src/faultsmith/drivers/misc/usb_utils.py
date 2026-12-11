@@ -99,9 +99,11 @@ from __future__ import annotations
 
 __doc_title__ = "USB Utilities"
 
+import math
 import os
 import re
 import stat
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -496,30 +498,69 @@ class USBPort:
             ) from err
         return [str(dev_root / name) for name in dict.fromkeys(names)]
 
-    def tty(self, *, dev_root: Path = _DEFAULT_DEV_ROOT) -> str:
+    def tty(
+        self,
+        *,
+        dev_root: Path = _DEFAULT_DEV_ROOT,
+        timeout: float = 0.0,
+        poll_interval: float = 0.2,
+    ) -> str:
         """Return the single TTY path of the device on this port.
+
+        When ``timeout > 0``, polls sysfs until a TTY appears (useful right
+        after a USB power cycle while the kernel re-enumerates the device) or
+        ``timeout`` expires.
 
         Args:
             dev_root: Root of the devfs tree. Defaults to ``Path("/dev")``.
+            timeout: Maximum seconds to wait for a TTY to appear. ``0.0``
+                performs a single immediate check. Defaults to ``0.0``.
+            poll_interval: Delay in seconds between polling attempts when
+                ``timeout > 0``. Defaults to ``0.2``.
 
         Returns:
             The TTY path, e.g. ``"/dev/ttyACM0"``.
 
         Raises:
+            ValueError: If ``timeout`` is negative or non-finite, or
+                ``poll_interval`` is not positive and finite.
             USBDeviceNotFoundError: If no device is connected to this port or
-                the device has no TTY.
+                the device has no TTY (after ``timeout`` expires).
             USBDeviceAmbiguousError: If the device has several TTYs; pick one
                 from :meth:`ttys` instead.
         """
-        ttys = self.ttys(dev_root=dev_root)
-        if not ttys:
-            raise USBDeviceNotFoundError(f"USB device on port {self.name} has no TTY.")
-        if len(ttys) > 1:
-            raise USBDeviceAmbiguousError(
-                f"USB device on port {self.name} has several TTYs "
-                f"({', '.join(ttys)}); pick one from ttys()."
+        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout < 0:
+            raise ValueError(
+                f"timeout must be a finite non-negative number, got {timeout!r}."
             )
-        return ttys[0]
+        if (
+            isinstance(poll_interval, bool)
+            or not math.isfinite(poll_interval)
+            or poll_interval <= 0
+        ):
+            raise ValueError(
+                "poll_interval must be a finite positive number, "
+                f"got {poll_interval!r}."
+            )
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                ttys = self.ttys(dev_root=dev_root)
+                if not ttys:
+                    raise USBDeviceNotFoundError(
+                        f"USB device on port {self.name} has no TTY."
+                    )
+            except USBDeviceNotFoundError:
+                if timeout == 0.0 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(poll_interval)
+                continue
+            if len(ttys) > 1:
+                raise USBDeviceAmbiguousError(
+                    f"USB device on port {self.name} has several TTYs "
+                    f"({', '.join(ttys)}); pick one from ttys()."
+                )
+            return ttys[0]
 
     def _connected_dir(self) -> Path:
         """Return :attr:`sysfs_dir`, checking that a device is connected.
