@@ -39,6 +39,9 @@ class USBHILConfig:
     #: Expected ``/dev/tty*`` path (optional).
     tty: str = ""
 
+    #: Opt-in flag to allow HIL tests to toggle physical USB port power via ``uhubctl``.
+    power_switching: bool = False
+
 
 def _load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
     """Load optional local ``.hil.toml`` file from the repository root.
@@ -97,6 +100,40 @@ def _resolve_usb_str(usb_cfg: dict[str, Any], env_key: str, toml_key: str) -> st
     return raw
 
 
+def _resolve_usb_bool(usb_cfg: dict[str, Any], env_key: str, toml_key: str) -> bool:
+    """Resolve a boolean option from an environment variable or ``[usb]`` TOML table.
+
+    Args:
+        usb_cfg: Parsed ``[usb]`` table from ``.hil.toml``.
+        env_key: Environment variable name to check first.
+        toml_key: Key name inside the ``[usb]`` TOML table.
+
+    Returns:
+        The resolved boolean value, defaulting to ``False`` when unset.
+
+    Raises:
+        pytest.UsageError: If the environment variable or TOML value is not a
+            valid boolean.
+    """
+    env_val = os.environ.get(env_key)
+    if env_val:
+        normalized = env_val.strip().lower()
+        if normalized in {"1", "true", "yes"}:
+            return True
+        if normalized in {"0", "false", "no"}:
+            return False
+        raise pytest.UsageError(
+            f"{env_key} must be a boolean (true/false/1/0/yes/no), got {env_val!r}."
+        )
+    raw = usb_cfg.get(toml_key, False)
+    if not isinstance(raw, bool):
+        raise pytest.UsageError(
+            f"[usb].{toml_key} in .hil.toml must be a TOML boolean, "
+            f"got {type(raw).__name__} ({raw!r})."
+        )
+    return raw
+
+
 @pytest.fixture(scope="session")
 def usb_hil_config(hil_config: dict[str, Any]) -> USBHILConfig:
     """Resolve USB HIL test parameters from environment variables or ``.hil.toml``.
@@ -129,4 +166,7 @@ def usb_hil_config(hil_config: dict[str, Any]) -> USBHILConfig:
             usb_cfg, "FAULTSMITH_HIL_USB_PORT", "expected_port"
         ),
         tty=_resolve_usb_str(usb_cfg, "FAULTSMITH_HIL_USB_TTY", "tty"),
+        power_switching=_resolve_usb_bool(
+            usb_cfg, "FAULTSMITH_HIL_USB_POWER_SWITCHING", "power_switching"
+        ),
     )
