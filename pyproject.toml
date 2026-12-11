@@ -26,6 +26,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+chipshouter = [
+    "chipshouter",
+    "six",  # Missing transitive dependency in chipshouter
+]
 chipwhisperer = [
     "chipwhisperer",
 ]
@@ -63,6 +67,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
     "hil: Hardware-in-the-loop tests requiring physical devices (opt-in via --run-hil)",
+    "chipshouter: Hardware-in-the-loop tests requiring a connected ChipSHOUTER device",
 ]
 
 [tool.coverage.run]
