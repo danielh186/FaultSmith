@@ -164,10 +164,15 @@ class TestEMFIInjectorCapabilities:
 
     def test_valid_and_hashable(self) -> None:
         """Verify valid capabilities are frozen and hashable."""
-        caps = EMFIInjectorCapabilities(min_voltage=0.0, max_voltage=500.0)
+        caps = EMFIInjectorCapabilities(
+            min_voltage=0.0, max_voltage=500.0, voltage_step=1.0
+        )
         assert caps.supported_polarities == (PulsePolarity.POSITIVE,)
+        assert caps.voltage_step == 1.0
         assert hash(caps) == hash(
-            EMFIInjectorCapabilities(min_voltage=0.0, max_voltage=500.0)
+            EMFIInjectorCapabilities(
+                min_voltage=0.0, max_voltage=500.0, voltage_step=1.0
+            )
         )
 
     @pytest.mark.parametrize(
@@ -179,10 +184,15 @@ class TestEMFIInjectorCapabilities:
             {"min_voltage": 100.0, "max_voltage": 100.0},
             {"min_voltage": 200.0, "max_voltage": 100.0},
             {"min_voltage": 0.0, "max_voltage": 100.0, "supported_polarities": ()},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": 0.0},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": -1.0},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": math.nan},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": math.inf},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": 150.0},
         ],
     )
     def test_invalid_capability_values_raise(self, kwargs: dict[str, Any]) -> None:
-        """Verify invalid bounds or empty polarities raise ``ValueError``."""
+        """Verify invalid bounds, step, or empty polarities raise ``ValueError``."""
         with pytest.raises(ValueError):
             EMFIInjectorCapabilities(**kwargs)
 
@@ -191,6 +201,8 @@ class TestEMFIInjectorCapabilities:
         [
             {"min_voltage": True, "max_voltage": 100.0},
             {"min_voltage": 0.0, "max_voltage": "100"},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": True},
+            {"min_voltage": 0.0, "max_voltage": 100.0, "voltage_step": "1.0"},
             {
                 "min_voltage": 0.0,
                 "max_voltage": 100.0,

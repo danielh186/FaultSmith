@@ -80,6 +80,16 @@ class EMFIInjectorContractTests:
         span = caps.max_voltage - caps.min_voltage
         low_target = caps.min_voltage + span * 0.25
         high_target = caps.min_voltage + span * 0.75
+        if caps.voltage_step is not None:
+            step = caps.voltage_step
+            low_target = (
+                caps.min_voltage + round((low_target - caps.min_voltage) / step) * step
+            )
+            high_target = (
+                caps.min_voltage + round((high_target - caps.min_voltage) / step) * step
+            )
+            low_target = min(max(low_target, caps.min_voltage), caps.max_voltage)
+            high_target = min(max(high_target, caps.min_voltage), caps.max_voltage)
 
         emfi_injector.voltage = low_target
         assert emfi_injector.voltage == pytest.approx(low_target)
