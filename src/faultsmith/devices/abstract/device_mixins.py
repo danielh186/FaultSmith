@@ -58,7 +58,7 @@ class Recoverable(ABC):
     _logger: SourceLogger
 
     @abstractmethod
-    def _recover(self, error: Exception) -> None:
+    def _recover(self, error: Exception, attempt: int) -> None:
         """Restore the device to its exact pre-fault state after a hardware error.
 
         Because :func:`recoverable` retries transparently and returns normally
@@ -68,8 +68,13 @@ class Recoverable(ABC):
         state cannot be restored faithfully must not be decorated with
         :func:`recoverable`.
 
+        Use ``attempt`` to escalate later attempts, for example to power-cycle
+        the device only when an earlier attempt failed.
+
         Args:
             error: Recoverable exception that triggered recovery.
+            attempt: Number of this recovery attempt, counted from 1 up to
+                :attr:`max_recovery_attempts`.
         """
 
 
@@ -132,7 +137,7 @@ def _run_with_recovery[T](
             max_attempts,
         )
         try:
-            target._recover(last_err)
+            target._recover(last_err, attempt)
             result = method(*args, **kwargs)
         except Exception as err:
             if not _is_recoverable(target, err):
@@ -214,7 +219,7 @@ def recoverable[**P, T](method: Callable[P, T]) -> Callable[P, T]:
                 def arm(self) -> None: ...
 
                 @override
-                def _recover(self, error: Exception) -> None:
+                def _recover(self, error: Exception, attempt: int) -> None:
                     self.connect()
     """
 
