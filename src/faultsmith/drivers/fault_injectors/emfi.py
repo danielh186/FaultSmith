@@ -122,8 +122,11 @@ class EMFIInjectorCapabilities:
     #: Supported output pulse polarities (non-empty tuple).
     supported_polarities: tuple[PulsePolarity, ...] = (PulsePolarity.POSITIVE,)
 
+    #: Output voltage step resolution in volts (finite, > 0), or ``None`` if continuous.
+    voltage_step: float | None = None
+
     def __post_init__(self) -> None:
-        """Validate voltage bounds and supported polarities."""
+        """Validate voltage bounds, step resolution, and supported polarities."""
         for field_name in ("min_voltage", "max_voltage"):
             validate_non_negative_finite(getattr(self, field_name), field_name)
         if self.min_voltage >= self.max_voltage:
@@ -131,6 +134,24 @@ class EMFIInjectorCapabilities:
                 f"min_voltage ({self.min_voltage}) must be < "
                 f"max_voltage ({self.max_voltage})."
             )
+        if self.voltage_step is not None:
+            if isinstance(self.voltage_step, bool) or not isinstance(
+                self.voltage_step, (int, float)
+            ):
+                raise TypeError(
+                    "voltage_step must be a real number or None, "
+                    f"got {type(self.voltage_step).__name__}."
+                )
+            if not math.isfinite(self.voltage_step) or self.voltage_step <= 0:
+                raise ValueError(
+                    "voltage_step must be a finite positive number, "
+                    f"got {self.voltage_step!r}."
+                )
+            if self.voltage_step > self.max_voltage - self.min_voltage:
+                raise ValueError(
+                    f"voltage_step ({self.voltage_step}) must not exceed voltage "
+                    f"span ({self.max_voltage - self.min_voltage})."
+                )
         if not isinstance(self.supported_polarities, tuple):
             raise TypeError(
                 "supported_polarities must be a tuple, "
