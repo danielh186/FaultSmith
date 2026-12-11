@@ -10,12 +10,14 @@ from .device_base import (
     NotConnectedError,
     requires_connection,
 )
-from .device_mixins import Resettable
+from .device_mixins import Recoverable, Resettable, recoverable
 
 __all__ = [
     "Device",
     "DeviceError",
     "NotConnectedError",
+    "Recoverable",
     "Resettable",
+    "recoverable",
     "requires_connection",
 ]

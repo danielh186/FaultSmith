@@ -8,8 +8,11 @@ This guide defines the Python code style, formatting, typing, and documentation
 conventions for ``faultsmith``.
 
 For repository setup, git workflow, and general tooling usage, see
-:doc:`contributing` (``CONTRIBUTING.rst``). All automated checks referenced
-below are configured in ``pyproject.toml`` and ``.pre-commit-config.yaml``.
+:doc:`contributing` (``CONTRIBUTING.rst``). For hardware architecture,
+property naming, logging, error handling, retry, and timeout conventions when
+implementing devices or drivers, see :ref:`device-driver-guidelines`. All
+automated checks referenced below are configured in ``pyproject.toml`` and
+``.pre-commit-config.yaml``.
 
 File Structure & Boilerplate
 ============================

@@ -14,3 +14,6 @@ serial_id = ""
 # expected_hub = "1-1"  # env: FAULTSMITH_HIL_USB_HUB
 # expected_port = "2"   # env: FAULTSMITH_HIL_USB_PORT
 # tty = "/dev/ttyUSB0"  # env: FAULTSMITH_HIL_USB_TTY
+# Set to true only when the configured device is on a PPPS-capable hub and safe
+# to power-cycle during HIL tests (env: FAULTSMITH_HIL_USB_POWER_SWITCHING):
+# power_switching = false

@@ -16,7 +16,7 @@ Choosing a Decorator
   ``connect()`` or ``disconnect()``) that do not require an active connection
   but should still attribute escaping failures to ``self``.
 * **No decorator**: Pure in-memory properties and helpers (such as ``id``,
-  ``label``, ``source``, ``is_connected``, or static capabilities) do not need
+  ``label``, ``is_connected``, or static capabilities) do not need
   either decorator.
 """
 
