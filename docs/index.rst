@@ -25,6 +25,7 @@ Contents
    :caption: Guides
 
    logging/index
+   guides/device_driver_guidelines
 
 .. toctree::
    :maxdepth: 1
