@@ -70,6 +70,7 @@ markers = [
     "hil: Hardware-in-the-loop tests requiring physical devices (opt-in via --run-hil)",
     "openocd: Hardware-in-the-loop tests requiring a debug probe and target",
     "chipshouter: Hardware-in-the-loop tests requiring a connected ChipSHOUTER device",
+    "langer_bps204: Hardware-in-the-loop tests requiring a connected Langer BPS 204 device",
 ]
 
 [tool.coverage.run]
