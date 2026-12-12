@@ -29,3 +29,10 @@ serial_id = ""
 # tip is installed and clear of sensitive electronics before enabling.
 # endurance_iterations = 0               # env: FAULTSMITH_HIL_CHIPSHOUTER_ENDURANCE_ITERATIONS
 # endurance_voltage = 350.0              # env: FAULTSMITH_HIL_CHIPSHOUTER_ENDURANCE_VOLTAGE
+
+[langer_bps204]
+# Set enabled = true (or specify serial / usb_port) to enable Langer BPS 204 HIL tests:
+# enabled = false                        # env: FAULTSMITH_HIL_BPS204_ENABLED
+# serial = 0                             # env: FAULTSMITH_HIL_BPS204_SERIAL (0 = first connected unit)
+# usb_port = "3-1.4"                     # env: FAULTSMITH_HIL_BPS204_USB_PORT
+# library_path = "/usr/local/lib/bps204.so"  # env: FAULTSMITH_HIL_BPS204_LIBRARY_PATH

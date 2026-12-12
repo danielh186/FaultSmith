@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from faultsmith.devices.chipshouter import ChipShouter
+from faultsmith.devices.langer_bps204 import LangerBPS204
 from faultsmith.drivers.misc.usb_utils import USBDeviceNotFoundError
 
 #: Repository root directory.
@@ -65,6 +66,20 @@ class ChipShouterHILConfig:
 
     #: Voltage setpoint in volts used during the endurance pulse soak test.
     endurance_voltage: float = 350.0
+
+
+@dataclass(frozen=True)
+class LangerBPS204HILConfig:
+    """Configuration for the physical Langer BPS 204 device in HIL tests."""
+
+    #: Numeric serial number of the BPS 204 unit (``0`` = first connected unit).
+    serial: int = 0
+
+    #: Optional physical USB port topology string (e.g. ``"3-1.4"``).
+    usb_port: str = ""
+
+    #: Optional explicit path to ``bps204.so``.
+    library_path: str = ""
 
 
 def _load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
@@ -391,3 +406,75 @@ def chipshouter(
     finally:
         if device.is_connected:
             device.disconnect()
+
+
+@pytest.fixture(scope="session")
+def langer_bps204_hil_config(hil_config: dict[str, Any]) -> LangerBPS204HILConfig:
+    """Resolve Langer BPS 204 HIL parameters from env vars or ``.hil.toml``.
+
+    Skips when neither ``[langer_bps204]`` nor ``FAULTSMITH_HIL_BPS204_*``
+    enables or configures a BPS 204 device.
+
+    Args:
+        hil_config: Parsed ``.hil.toml`` configuration dictionary.
+
+    Returns:
+        Populated :class:`LangerBPS204HILConfig`.
+    """
+    bps_cfg = hil_config.get("langer_bps204", {})
+    enabled = _resolve_table_bool(
+        "langer_bps204", bps_cfg, "FAULTSMITH_HIL_BPS204_ENABLED", "enabled"
+    )
+    serial = _resolve_table_int(
+        "langer_bps204", bps_cfg, "FAULTSMITH_HIL_BPS204_SERIAL", "serial", default=0
+    )
+    usb_port = _resolve_table_str(
+        "langer_bps204", bps_cfg, "FAULTSMITH_HIL_BPS204_USB_PORT", "usb_port"
+    )
+    library_path = _resolve_table_str(
+        "langer_bps204",
+        bps_cfg,
+        "FAULTSMITH_HIL_BPS204_LIBRARY_PATH",
+        "library_path",
+    )
+    if not (enabled or serial or usb_port or library_path):
+        pytest.skip(
+            "Langer BPS 204 HIL device not configured. Set "
+            "FAULTSMITH_HIL_BPS204_{ENABLED,SERIAL,USB_PORT,LIBRARY_PATH} or "
+            "[langer_bps204] in .hil.toml."
+        )
+    return LangerBPS204HILConfig(
+        serial=serial,
+        usb_port=usb_port,
+        library_path=library_path,
+    )
+
+
+@pytest.fixture(scope="module")
+def langer_bps204(
+    langer_bps204_hil_config: LangerBPS204HILConfig,
+) -> Iterator[LangerBPS204]:
+    """Connect to the configured physical Langer BPS 204 and disarm on teardown.
+
+    Args:
+        langer_bps204_hil_config: Resolved :class:`LangerBPS204HILConfig`.
+
+    Yields:
+        LangerBPS204: Connected Langer BPS 204 instance.
+    """
+    try:
+        device = LangerBPS204(
+            serial=langer_bps204_hil_config.serial or None,
+            usb_port=langer_bps204_hil_config.usb_port or None,
+            library_path=langer_bps204_hil_config.library_path or None,
+        )
+        device.connect()
+    except (FileNotFoundError, USBDeviceNotFoundError, PermissionError, OSError) as exc:
+        pytest.skip(f"Langer BPS 204 unavailable for HIL test: {exc}")
+
+    try:
+        yield device
+    finally:
+        # Unconditional: disconnect() is idempotent and must release the
+        # process-wide owner even after a lost connection.
+        device.disconnect()
