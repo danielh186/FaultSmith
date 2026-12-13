@@ -97,7 +97,11 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import override
 
-from faultsmith.core import validate_finite_real, validate_non_negative_finite
+from faultsmith.core import (
+    validate_finite_real,
+    validate_non_negative_finite,
+    validate_positive_finite,
+)
 
 
 class PulsePolarity(StrEnum):
@@ -135,18 +139,7 @@ class EMFIInjectorCapabilities:
                 f"max_voltage ({self.max_voltage})."
             )
         if self.voltage_step is not None:
-            if isinstance(self.voltage_step, bool) or not isinstance(
-                self.voltage_step, (int, float)
-            ):
-                raise TypeError(
-                    "voltage_step must be a real number or None, "
-                    f"got {type(self.voltage_step).__name__}."
-                )
-            if not math.isfinite(self.voltage_step) or self.voltage_step <= 0:
-                raise ValueError(
-                    "voltage_step must be a finite positive number, "
-                    f"got {self.voltage_step!r}."
-                )
+            validate_positive_finite(self.voltage_step, "voltage_step")
             if self.voltage_step > self.max_voltage - self.min_voltage:
                 raise ValueError(
                     f"voltage_step ({self.voltage_step}) must not exceed voltage "

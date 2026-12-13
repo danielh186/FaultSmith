@@ -125,7 +125,13 @@ import time
 from collections.abc import Callable
 from typing import Any, ClassVar, Protocol, cast, override
 
-from faultsmith.core import DeviceError, SDKError, requires_connection, tag_errors
+from faultsmith.core import (
+    DeviceError,
+    SDKError,
+    requires_connection,
+    tag_errors,
+    validate_positive_finite,
+)
 from faultsmith.devices.abstract import (
     Device,
     Recoverable,
@@ -307,27 +313,6 @@ def _load_chipshouter_class() -> Callable[[str], _ChipSHOUTERClient]:
             "Install it with: pip install 'faultsmith[chipshouter]'"
         ) from err
     return module.ChipSHOUTER
-
-
-def _validate_positive_finite(name: str, value: float) -> float:
-    """Validate that ``value`` is a finite strictly positive real number.
-
-    Args:
-        name: Parameter name used in error messages.
-        value: Value to validate.
-
-    Returns:
-        The validated value as a ``float``.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not a real number.
-        ValueError: If ``value`` is non-finite or ``<= 0``.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be a real number, got {type(value).__name__}.")
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be a finite positive number, got {value!r}.")
-    return float(value)
 
 
 class ChipShouter(Device, Resettable, Recoverable, EMFIInjector):
@@ -689,7 +674,7 @@ class ChipShouter(Device, Resettable, Recoverable, EMFIInjector):
             TimeoutError: If the device does not arm or stabilize within
                 ``timeout``.
         """
-        validated_timeout = _validate_positive_finite("timeout", timeout)
+        validated_timeout = validate_positive_finite(timeout, "timeout")
         if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
             raise TypeError(
                 f"tolerance must be a real number, got {type(tolerance).__name__}."
@@ -913,8 +898,8 @@ class ChipShouter(Device, Resettable, Recoverable, EMFIInjector):
                 positive.
             TimeoutError: If faults cannot be cleared within ``timeout``.
         """
-        validated_timeout = _validate_positive_finite("timeout", timeout)
-        validated_poll = _validate_positive_finite("poll_interval", poll_interval)
+        validated_timeout = validate_positive_finite(timeout, "timeout")
+        validated_poll = validate_positive_finite(poll_interval, "poll_interval")
         client = self._require_client()
 
         self._logger.info(
@@ -972,8 +957,8 @@ class ChipShouter(Device, Resettable, Recoverable, EMFIInjector):
             ValueError: If ``timeout`` or ``poll_interval`` is not finite and
                 positive.
         """
-        validated_timeout = _validate_positive_finite("timeout", timeout)
-        validated_poll = _validate_positive_finite("poll_interval", poll_interval)
+        validated_timeout = validate_positive_finite(timeout, "timeout")
+        validated_poll = validate_positive_finite(poll_interval, "poll_interval")
         client = self._require_client()
 
         deadline = time.monotonic() + validated_timeout

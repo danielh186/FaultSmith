@@ -560,12 +560,20 @@ class TestChipShouterVoltageAndArming:
         mocked_chipshouter.arm()
         assert backend.arm_calls == 1
 
-    @pytest.mark.parametrize("bad_timeout", [0, -1.0, math.nan, math.inf])
+    @pytest.mark.parametrize(
+        ("bad_timeout", "match"),
+        [
+            (0, "positive"),
+            (-1.0, "non-negative"),
+            (math.nan, "finite"),
+            (math.inf, "finite"),
+        ],
+    )
     def test_arm_rejects_invalid_timeout_values(
-        self, mocked_chipshouter: ChipShouter, bad_timeout: float
+        self, mocked_chipshouter: ChipShouter, bad_timeout: float, match: str
     ) -> None:
         """Verify non-positive or non-finite timeouts raise ``ValueError``."""
-        with pytest.raises(ValueError, match="finite positive"):
+        with pytest.raises(ValueError, match=match):
             mocked_chipshouter.arm(timeout=bad_timeout)
 
     @pytest.mark.parametrize("bad_timeout", [True, "10"])
@@ -1244,7 +1252,7 @@ class TestChipShouterRecovery:
         cs.connect()
         assert attempts == 1
 
-        with pytest.raises(ValueError, match="finite positive"):
+        with pytest.raises(ValueError, match="non-negative"):
             cs.arm(timeout=-1.0)
         assert attempts == 1
 

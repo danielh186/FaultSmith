@@ -546,20 +546,24 @@ def test_tty_timeout_expires_with_not_found(
 
 
 @pytest.mark.parametrize(
-    ("timeout", "poll_interval", "match"),
+    ("timeout", "poll_interval", "exc_type", "match"),
     [
-        (-1.0, 0.2, "timeout"),
-        (float("nan"), 0.2, "timeout"),
-        (float("inf"), 0.2, "timeout"),
-        (True, 0.2, "timeout"),
-        (1.0, 0.0, "poll_interval"),
-        (1.0, -0.1, "poll_interval"),
-        (1.0, float("nan"), "poll_interval"),
-        (1.0, True, "poll_interval"),
+        (-1.0, 0.2, ValueError, "timeout"),
+        (float("nan"), 0.2, ValueError, "timeout"),
+        (float("inf"), 0.2, ValueError, "timeout"),
+        (True, 0.2, TypeError, "timeout"),
+        (1.0, 0.0, ValueError, "poll_interval"),
+        (1.0, -0.1, ValueError, "poll_interval"),
+        (1.0, float("nan"), ValueError, "poll_interval"),
+        (1.0, True, TypeError, "poll_interval"),
     ],
 )
 def test_tty_rejects_invalid_wait_parameters(
-    sysfs: _FakeSysfs, timeout: float, poll_interval: float, match: str
+    sysfs: _FakeSysfs,
+    timeout: float,
+    poll_interval: float,
+    exc_type: type[Exception],
+    match: str,
 ) -> None:
     """Verify ``tty()`` validates ``timeout`` and ``poll_interval``.
 
@@ -567,10 +571,11 @@ def test_tty_rejects_invalid_wait_parameters(
         sysfs: Fake sysfs tree.
         timeout: Timeout value under test.
         poll_interval: Poll interval value under test.
-        match: Expected substring in the ``ValueError`` message.
+        exc_type: Expected exception type.
+        match: Expected substring in the exception message.
     """
     port = USBPort("3-1.4", sys_root=sysfs.root)
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(exc_type, match=match):
         port.tty(timeout=timeout, poll_interval=poll_interval)
 
 

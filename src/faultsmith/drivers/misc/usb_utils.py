@@ -99,13 +99,14 @@ from __future__ import annotations
 
 __doc_title__ = "USB Utilities"
 
-import math
 import os
 import re
 import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from faultsmith.core import validate_non_negative_finite, validate_positive_finite
 
 #: Default root of the sysfs tree.
 _DEFAULT_SYS_ROOT: Path = Path("/sys")
@@ -522,6 +523,8 @@ class USBPort:
             The TTY path, e.g. ``"/dev/ttyACM0"``.
 
         Raises:
+            TypeError: If ``timeout`` or ``poll_interval`` is a ``bool`` or
+                not a real number.
             ValueError: If ``timeout`` is negative or non-finite, or
                 ``poll_interval`` is not positive and finite.
             USBDeviceNotFoundError: If no device is connected to this port or
@@ -529,19 +532,8 @@ class USBPort:
             USBDeviceAmbiguousError: If the device has several TTYs; pick one
                 from :meth:`ttys` instead.
         """
-        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout < 0:
-            raise ValueError(
-                f"timeout must be a finite non-negative number, got {timeout!r}."
-            )
-        if (
-            isinstance(poll_interval, bool)
-            or not math.isfinite(poll_interval)
-            or poll_interval <= 0
-        ):
-            raise ValueError(
-                "poll_interval must be a finite positive number, "
-                f"got {poll_interval!r}."
-            )
+        timeout = validate_non_negative_finite(timeout, "timeout")
+        poll_interval = validate_positive_finite(poll_interval, "poll_interval")
         deadline = time.monotonic() + timeout
         while True:
             try:
