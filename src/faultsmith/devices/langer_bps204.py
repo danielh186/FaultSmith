@@ -74,6 +74,8 @@ from faultsmith.core import (
     SDKError,
     requires_connection,
     tag_errors,
+    validate_positive_finite,
+    validate_positive_int,
 )
 from faultsmith.devices.abstract import Device, Resettable
 from faultsmith.drivers.fault_injectors import (
@@ -490,27 +492,6 @@ def _shared_library(library_path: Path | None) -> _BPS204Library:
     return _ProcessState.library
 
 
-def _validate_positive_finite(name: str, value: float) -> float:
-    """Validate that ``value`` is a finite strictly positive real number.
-
-    Args:
-        name: Parameter name used in error messages.
-        value: Value to validate.
-
-    Returns:
-        The validated value as a ``float``.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not a real number.
-        ValueError: If ``value`` is non-finite or ``<= 0``.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be a real number, got {type(value).__name__}.")
-    if not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be a finite positive number, got {value!r}.")
-    return float(value)
-
-
 def _main_delay_steps_to_ns(steps: int) -> float:
     """Convert raw main trigger delay hardware steps to nanoseconds.
 
@@ -744,15 +725,10 @@ class LangerBPS204(Device, Resettable, PulsePolarityMixin, EMFIInjector):
                 ``hv_stability_timeout`` is not finite and positive.
         """
         if serial is not None:
-            if isinstance(serial, bool) or not isinstance(serial, int):
-                raise TypeError(
-                    f"serial must be an int or None, got {type(serial).__name__}."
-                )
-            if serial <= 0:
-                raise ValueError(f"serial must be a positive int, got {serial!r}.")
+            validate_positive_int(serial, "serial")
 
-        validated_timeout = _validate_positive_finite(
-            "hv_stability_timeout", hv_stability_timeout
+        validated_timeout = validate_positive_finite(
+            hv_stability_timeout, "hv_stability_timeout"
         )
 
         resolved_port: USBPort | None = None
@@ -1229,7 +1205,7 @@ class LangerBPS204(Device, Resettable, PulsePolarityMixin, EMFIInjector):
         wait_timeout = (
             self._hv_stability_timeout
             if timeout is None
-            else _validate_positive_finite("timeout", timeout)
+            else validate_positive_finite(timeout, "timeout")
         )
         lib, serial = self._require_handle()
         self._check_rc("bps_control", lib.bps_control(serial, 1))

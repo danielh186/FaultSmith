@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import math
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,7 +34,6 @@ from faultsmith.devices.langer_bps204 import (
     _main_delay_steps_to_ns,
     _ProcessState,
     _unbind_ftdi_sio,
-    _validate_positive_finite,
 )
 from faultsmith.drivers.fault_injectors import EMFIInjectorCapabilities
 from faultsmith.drivers.misc.usb_utils import USBDeviceNotFoundError, USBPort
@@ -643,18 +641,6 @@ class TestPureHelpers:
         assert _delta_delay_ns_to_steps(0.0, min_steps=65, max_steps=509) == 65
         assert _delta_delay_ns_to_steps(999.0, min_steps=65, max_steps=509) == 509
 
-    @pytest.mark.parametrize("bad", [True, False, "5", None])
-    def test_validate_positive_finite_type_errors(self, bad: Any) -> None:
-        """Verify non-numeric or bool values raise ``TypeError``."""
-        with pytest.raises(TypeError, match="must be a real number"):
-            _validate_positive_finite("timeout", bad)
-
-    @pytest.mark.parametrize("bad", [0, -1.0, math.nan, math.inf, -math.inf])
-    def test_validate_positive_finite_value_errors(self, bad: float) -> None:
-        """Verify non-positive or non-finite values raise ``ValueError``."""
-        with pytest.raises(ValueError, match="finite positive"):
-            _validate_positive_finite("timeout", bad)
-
     def test_configure_library_sets_argtypes_and_restype(self) -> None:
         """Verify ``_configure_library`` sets explicit ``argtypes`` and ``restype``."""
 
@@ -809,9 +795,9 @@ class TestLangerBPS204Unit:
         bad_serial: Any = "123"
         with pytest.raises(TypeError, match="serial must be an int"):
             LangerBPS204(serial=bad_serial)
-        with pytest.raises(ValueError, match="positive int"):
+        with pytest.raises(ValueError, match="serial must be >= 1"):
             LangerBPS204(serial=0)
-        with pytest.raises(ValueError, match="finite positive"):
+        with pytest.raises(ValueError, match="non-negative"):
             LangerBPS204(hv_stability_timeout=-1.0)
 
     def test_connect_with_explicit_serial_and_context_manager(
@@ -978,7 +964,7 @@ class TestLangerBPS204Unit:
         # A failed arm switches HV off again
         assert fake_lib.control_history[-2:] == [1, 0]
 
-        with pytest.raises(ValueError, match="finite positive"):
+        with pytest.raises(ValueError, match="positive"):
             connected_bps.arm(timeout=0.0)
 
     def test_failed_arm_keeps_error_when_hv_off_fails(
