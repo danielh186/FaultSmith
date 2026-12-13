@@ -68,6 +68,7 @@ testpaths = ["tests"]
 markers = [
     "hil: Hardware-in-the-loop tests requiring physical devices (opt-in via --run-hil)",
     "openocd: Hardware-in-the-loop tests requiring a debug probe and target",
+    "grblhal: Hardware-in-the-loop tests requiring a connected grblHAL CNC controller",
 ]
 
 [tool.coverage.run]
