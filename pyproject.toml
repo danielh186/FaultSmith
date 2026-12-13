@@ -192,3 +192,6 @@ include = ["src", "tests"]
 [tool.codespell]
 # "hart" is the RISC-V term for a hardware thread.
 ignore-words-list = "hart"
+
+[tool.typos.default.extend-words]
+Pn = "Pn"  # GRBL status report field for input pin state
