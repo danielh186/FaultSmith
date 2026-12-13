@@ -183,3 +183,6 @@ python = ".venv"
 
 [tool.ty.src]
 include = ["src", "tests"]
+
+[tool.typos.default.extend-words]
+Pn = "Pn"  # GRBL status report field for input pin state
