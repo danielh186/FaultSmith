@@ -43,6 +43,23 @@ class USBHILConfig:
     power_switching: bool = False
 
 
+@dataclass(frozen=True)
+class GrblHalHILConfig:
+    """Configuration for physical grblHAL CNC controller HIL tests."""
+
+    #: TTY path, bare TTY name, or USB serial ID for the grblHAL controller.
+    port: str
+
+    #: Serial baudrate in bits per second.
+    baudrate: int = 115200
+
+    #: Opt-in flag allowing homing and physical stage motion during HIL tests.
+    allow_motion: bool = False
+
+    #: WCS index (``1..9``) temporarily used for WCS tests and restored afterwards.
+    test_wcs: int = 9
+
+
 def _load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
     """Load optional local ``.hil.toml`` file from the repository root.
 
@@ -169,4 +186,150 @@ def usb_hil_config(hil_config: dict[str, Any]) -> USBHILConfig:
         power_switching=_resolve_usb_bool(
             usb_cfg, "FAULTSMITH_HIL_USB_POWER_SWITCHING", "power_switching"
         ),
+    )
+
+
+def _resolve_section_str(
+    section: dict[str, Any], section_name: str, env_key: str, toml_key: str
+) -> str:
+    """Resolve a string option from an environment variable or TOML section.
+
+    Args:
+        section: Parsed TOML table dictionary.
+        section_name: Table name for error reporting.
+        env_key: Environment variable name checked first.
+        toml_key: Key name in ``section``.
+
+    Returns:
+        Resolved string value, or ``""`` when unset.
+
+    Raises:
+        pytest.UsageError: If the TOML value is not a string.
+    """
+    env_val = os.environ.get(env_key)
+    if env_val:
+        return env_val
+    raw = section.get(toml_key, "")
+    if not isinstance(raw, str):
+        raise pytest.UsageError(
+            f"[{section_name}].{toml_key} in .hil.toml must be a quoted string, "
+            f"got {type(raw).__name__} ({raw!r})."
+        )
+    return raw
+
+
+def _resolve_section_bool(
+    section: dict[str, Any], section_name: str, env_key: str, toml_key: str
+) -> bool:
+    """Resolve a boolean option from an environment variable or TOML section.
+
+    Args:
+        section: Parsed TOML table dictionary.
+        section_name: Table name for error reporting.
+        env_key: Environment variable name checked first.
+        toml_key: Key name in ``section``.
+
+    Returns:
+        Resolved boolean value, defaulting to ``False``.
+
+    Raises:
+        pytest.UsageError: If the value is not a valid boolean.
+    """
+    env_val = os.environ.get(env_key)
+    if env_val:
+        normalized = env_val.strip().lower()
+        if normalized in {"1", "true", "yes"}:
+            return True
+        if normalized in {"0", "false", "no"}:
+            return False
+        raise pytest.UsageError(
+            f"{env_key} must be a boolean (true/false/1/0/yes/no), got {env_val!r}."
+        )
+    raw = section.get(toml_key, False)
+    if not isinstance(raw, bool):
+        raise pytest.UsageError(
+            f"[{section_name}].{toml_key} in .hil.toml must be a TOML boolean, "
+            f"got {type(raw).__name__} ({raw!r})."
+        )
+    return raw
+
+
+def _resolve_section_int(
+    section: dict[str, Any],
+    section_name: str,
+    env_key: str,
+    toml_key: str,
+    default: int,
+) -> int:
+    """Resolve an integer option from an environment variable or TOML section.
+
+    Args:
+        section: Parsed TOML table dictionary.
+        section_name: Table name for error reporting.
+        env_key: Environment variable name checked first.
+        toml_key: Key name in ``section``.
+        default: Fallback integer when unset.
+
+    Returns:
+        Resolved integer value.
+
+    Raises:
+        pytest.UsageError: If the value is not a valid integer.
+    """
+    env_val = os.environ.get(env_key)
+    if env_val:
+        try:
+            return int(env_val.strip())
+        except ValueError as err:
+            raise pytest.UsageError(
+                f"{env_key} must be an integer, got {env_val!r}."
+            ) from err
+    raw = section.get(toml_key, default)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise pytest.UsageError(
+            f"[{section_name}].{toml_key} in .hil.toml must be a TOML integer, "
+            f"got {type(raw).__name__} ({raw!r})."
+        )
+    return raw
+
+
+@pytest.fixture(scope="session")
+def grblhal_hil_config(hil_config: dict[str, Any]) -> GrblHalHILConfig:
+    """Resolve grblHAL HIL parameters from environment variables or ``.hil.toml``.
+
+    Skips when neither ``FAULTSMITH_HIL_GRBLHAL_PORT`` nor ``[grblhal].port``
+    is configured.
+
+    Args:
+        hil_config: Parsed ``.hil.toml`` configuration dictionary.
+
+    Returns:
+        Populated :class:`GrblHalHILConfig`.
+    """
+    cfg = hil_config.get("grblhal", {})
+    port = _resolve_section_str(cfg, "grblhal", "FAULTSMITH_HIL_GRBLHAL_PORT", "port")
+    if not port:
+        pytest.skip(
+            "grblHAL HIL device not configured. Set FAULTSMITH_HIL_GRBLHAL_PORT "
+            "or [grblhal].port in .hil.toml."
+        )
+
+    baudrate = _resolve_section_int(
+        cfg, "grblhal", "FAULTSMITH_HIL_GRBLHAL_BAUDRATE", "baudrate", 115200
+    )
+    allow_motion = _resolve_section_bool(
+        cfg, "grblhal", "FAULTSMITH_HIL_GRBLHAL_ALLOW_MOTION", "allow_motion"
+    )
+    test_wcs = _resolve_section_int(
+        cfg, "grblhal", "FAULTSMITH_HIL_GRBLHAL_TEST_WCS", "test_wcs", 9
+    )
+    if not 1 <= test_wcs <= 9:
+        raise pytest.UsageError(
+            f"[grblhal].test_wcs must be between 1 and 9, got {test_wcs}."
+        )
+    return GrblHalHILConfig(
+        port=port,
+        baudrate=baudrate,
+        allow_motion=allow_motion,
+        test_wcs=test_wcs,
     )

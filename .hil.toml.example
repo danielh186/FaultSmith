@@ -17,3 +17,16 @@ serial_id = ""
 # Set to true only when the configured device is on a PPPS-capable hub and safe
 # to power-cycle during HIL tests (env: FAULTSMITH_HIL_USB_POWER_SWITCHING):
 # power_switching = false
+
+[grblhal]
+# TTY path (e.g. "/dev/ttyACM0"), bare TTY name ("ttyACM0"), or USB serial ID
+# substring (required for grblHAL HIL tests; env: FAULTSMITH_HIL_GRBLHAL_PORT):
+port = ""
+# Optional serial baudrate (default: 115200; env: FAULTSMITH_HIL_GRBLHAL_BAUDRATE):
+# baudrate = 115200
+# Set to true only when the physical stage has clear travel and working limit
+# switches for homing and small motion tests (env: FAULTSMITH_HIL_GRBLHAL_ALLOW_MOTION):
+# allow_motion = false
+# WCS slot (1-9) temporarily used for offset round-trip tests and restored in
+# teardown (default: 9 / G59.3; env: FAULTSMITH_HIL_GRBLHAL_TEST_WCS):
+# test_wcs = 9
