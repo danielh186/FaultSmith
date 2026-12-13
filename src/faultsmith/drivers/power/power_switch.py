@@ -59,11 +59,12 @@ from __future__ import annotations
 
 __doc_title__ = "Power Switch"
 
-import math
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import override
+
+from faultsmith.core import validate_non_negative_finite
 
 
 class PowerControlError(OSError):
@@ -106,10 +107,7 @@ class PowerSwitch(ABC):
             ValueError: If ``delay`` is negative or not finite.
             PowerControlError: If turning power off or back on fails.
         """
-        if not math.isfinite(delay) or delay < 0:
-            raise ValueError(
-                f"delay must be a finite non-negative number, got {delay!r}."
-            )
+        delay = validate_non_negative_finite(delay, "delay")
         self.power_off()
         if delay > 0:
             time.sleep(delay)

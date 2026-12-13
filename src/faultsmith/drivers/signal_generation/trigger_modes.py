@@ -40,56 +40,15 @@ from __future__ import annotations
 
 __doc_title__ = "Trigger Modes"
 
-import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
 from types import MappingProxyType
 from typing import Any, Literal
 
+from faultsmith.core import validate_finite_real, validate_positive_int
+
 _VALID_SLOPES = frozenset({"rising", "falling"})
 _VALID_COUPLINGS = frozenset({"DC", "AC"})
-
-
-def _validate_finite_real(
-    value: object, *, name: str, allow_zero: bool = True, allow_negative: bool = False
-) -> None:
-    """Validate that ``value`` is a finite real number (excluding ``bool``).
-
-    Args:
-        value: Value to validate.
-        name: Parameter name for error messages.
-        allow_zero: Whether ``0`` is permitted. Defaults to True.
-        allow_negative: Whether negative values are permitted. Defaults to False.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not an ``int``/``float``.
-        ValueError: If ``value`` is not finite or violates sign constraints.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be a real number, got {type(value).__name__}.")
-    if not math.isfinite(value):
-        raise ValueError(f"{name} must be finite, got {value!r}.")
-    if not allow_negative and value < 0:
-        raise ValueError(f"{name} must be non-negative, got {value!r}.")
-    if not allow_zero and value == 0:
-        raise ValueError(f"{name} must be positive, got {value!r}.")
-
-
-def _validate_positive_int(value: object, *, name: str) -> None:
-    """Validate that ``value`` is a positive ``int`` (excluding ``bool``).
-
-    Args:
-        value: Value to validate.
-        name: Parameter name for error messages.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not an ``int``.
-        ValueError: If ``value`` is less than ``1``.
-    """
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{name} must be an int, got {type(value).__name__}.")
-    if value < 1:
-        raise ValueError(f"{name} must be >= 1, got {value!r}.")
 
 
 @dataclass(frozen=True)
@@ -114,8 +73,8 @@ class Continuous(TriggerMode):
 
     def __post_init__(self) -> None:
         """Validate frequency is a finite positive real number."""
-        _validate_finite_real(
-            self.frequency, name="frequency", allow_zero=False, allow_negative=False
+        validate_finite_real(
+            self.frequency, "frequency", allow_zero=False, allow_negative=False
         )
 
 
@@ -157,12 +116,12 @@ class EdgeTrigger(TriggerMode):
                 f"got {self.coupling!r}."
             )
         if self.holdoff is not None:
-            _validate_finite_real(
-                self.holdoff, name="holdoff", allow_zero=True, allow_negative=False
+            validate_finite_real(
+                self.holdoff, "holdoff", allow_zero=True, allow_negative=False
             )
         if self.level is not None:
-            _validate_finite_real(
-                self.level, name="level", allow_zero=True, allow_negative=True
+            validate_finite_real(
+                self.level, "level", allow_zero=True, allow_negative=True
             )
 
 
@@ -219,7 +178,7 @@ class NthEdgeTrigger(EdgeTrigger):
     def __post_init__(self) -> None:
         """Validate edge count in addition to base edge trigger checks."""
         super().__post_init__()
-        _validate_positive_int(self.count, name="count")
+        validate_positive_int(self.count, "count")
 
 
 @dataclass(frozen=True)
@@ -241,8 +200,8 @@ class UARTTrigger(TriggerMode):
 
     def __post_init__(self) -> None:
         """Validate UART trigger parameters."""
-        _validate_positive_int(self.baudrate, name="baudrate")
-        _validate_positive_int(self.bits, name="bits")
+        validate_positive_int(self.baudrate, "baudrate")
+        validate_positive_int(self.bits, "bits")
         if isinstance(self.pattern, bool) or not isinstance(self.pattern, int):
             raise TypeError(
                 f"pattern must be an int, got {type(self.pattern).__name__}."

@@ -92,11 +92,12 @@ from __future__ import annotations
 
 __doc_title__ = "EMFI"
 
-import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import override
+
+from faultsmith.core import validate_finite_real, validate_non_negative_finite
 
 
 class PulsePolarity(StrEnum):
@@ -124,15 +125,7 @@ class EMFIInjectorCapabilities:
     def __post_init__(self) -> None:
         """Validate voltage bounds and supported polarities."""
         for field_name in ("min_voltage", "max_voltage"):
-            val = getattr(self, field_name)
-            if isinstance(val, bool) or not isinstance(val, (int, float)):
-                raise TypeError(
-                    f"{field_name} must be a real number, got {type(val).__name__}."
-                )
-            if not math.isfinite(val) or val < 0:
-                raise ValueError(
-                    f"{field_name} must be a finite non-negative number, got {val!r}."
-                )
+            validate_non_negative_finite(getattr(self, field_name), field_name)
         if self.min_voltage >= self.max_voltage:
             raise ValueError(
                 f"min_voltage ({self.min_voltage}) must be < "
@@ -219,12 +212,7 @@ class EMFIInjector(ABC):
 
     @voltage.setter
     def voltage(self, value: float) -> None:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(
-                f"voltage must be a real number, got {type(value).__name__}."
-            )
-        if not math.isfinite(value):
-            raise ValueError(f"voltage must be finite, got {value!r}.")
+        validate_finite_real(value, "voltage", allow_negative=True)
 
         caps = self.capabilities
         if value < caps.min_voltage or value > caps.max_voltage:

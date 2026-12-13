@@ -94,12 +94,11 @@ from __future__ import annotations
 
 __doc_title__ = "USB Power"
 
-import math
 import re
 import subprocess
 from typing import Literal, override
 
-from faultsmith.core import tag_errors
+from faultsmith.core import tag_errors, validate_positive_finite
 from faultsmith.drivers.misc.usb_utils import USBPort
 from faultsmith.log import SourceLogger, get_logger
 
@@ -265,10 +264,7 @@ class USBPower(PowerSwitch):
                 is not finite and positive, or ``label`` contains ``" > "``.
         """
         resolved_port = port if isinstance(port, USBPort) else USBPort(port)
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError(
-                f"timeout must be a finite positive number, got {timeout!r}."
-            )
+        timeout = validate_positive_finite(timeout, "timeout")
         normalized_label = (label or "").strip() or None
         self._port = resolved_port
         self._timeout = timeout

@@ -128,59 +128,20 @@ from __future__ import annotations
 
 __doc_title__ = "Pulse Generator"
 
-import math
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import override
 
+from faultsmith.core import (
+    validate_non_negative_finite,
+    validate_positive_int,
+    validate_real_in_bounds,
+)
+
 from .trigger_modes import TriggerMode, TriggerModeSpec
 
 type TriggerModeMatcher = type[TriggerMode] | TriggerMode | TriggerModeSpec
-
-
-def _validate_non_negative_finite(value: object, *, name: str) -> None:
-    """Validate that a capability bound/resolution is a finite non-negative number.
-
-    Args:
-        value: Value to validate.
-        name: Field name for error messages.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not an ``int``/``float``.
-        ValueError: If ``value`` is negative or not finite.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be a real number, got {type(value).__name__}.")
-    if not math.isfinite(value) or value < 0:
-        raise ValueError(f"{name} must be a finite non-negative number, got {value!r}.")
-
-
-def _validate_real_in_bounds(
-    value: object, *, name: str, min_value: float, max_value: float
-) -> float:
-    """Validate that ``value`` is a finite real number in ``[min_value, max_value]``.
-
-    Args:
-        value: Candidate parameter value.
-        name: Human-readable parameter name for error messages.
-        min_value: Inclusive lower bound.
-        max_value: Inclusive upper bound.
-
-    Returns:
-        The validated value converted to ``float``.
-
-    Raises:
-        TypeError: If ``value`` is a ``bool`` or not an ``int``/``float``.
-        ValueError: If ``value`` is not finite or outside the allowed bounds.
-    """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{name} must be a real number, got {type(value).__name__}.")
-    if not math.isfinite(value):
-        raise ValueError(f"{name} must be finite, got {value!r}.")
-    if value < min_value or value > max_value:
-        raise ValueError(f"{name} {value} is out of bounds [{min_value}, {max_value}].")
-    return float(value)
 
 
 def _validate_scalar_or_sequence(
@@ -229,13 +190,13 @@ def _validate_scalar_or_sequence(
         if len(value) != required:
             raise ValueError(f"Expected {required} {name} value(s), got {len(value)}.")
         return tuple(
-            _validate_real_in_bounds(
-                item, name=name, min_value=min_value, max_value=max_value
+            validate_real_in_bounds(
+                item, name, min_value=min_value, max_value=max_value
             )
             for item in value
         )
-    return _validate_real_in_bounds(
-        value, name=name, min_value=min_value, max_value=max_value
+    return validate_real_in_bounds(
+        value, name, min_value=min_value, max_value=max_value
     )
 
 
@@ -316,7 +277,7 @@ class PulseGeneratorCapabilities:
             "max_trigger_delay",
             "trigger_delay_resolution",
         ):
-            _validate_non_negative_finite(getattr(self, field_name), name=field_name)
+            validate_non_negative_finite(getattr(self, field_name), field_name)
 
         if self.min_pulse_width > self.max_pulse_width:
             raise ValueError(
@@ -333,17 +294,7 @@ class PulseGeneratorCapabilities:
                 f"min_trigger_delay ({self.min_trigger_delay}) must be <= "
                 f"max_trigger_delay ({self.max_trigger_delay})."
             )
-        if isinstance(self.max_num_pulses, bool) or not isinstance(
-            self.max_num_pulses, int
-        ):
-            raise TypeError(
-                "max_num_pulses must be an int, "
-                f"got {type(self.max_num_pulses).__name__}."
-            )
-        if self.max_num_pulses < 1:
-            raise ValueError(
-                f"max_num_pulses must be >= 1, got {self.max_num_pulses!r}."
-            )
+        validate_positive_int(self.max_num_pulses, "max_num_pulses")
         if not isinstance(self.supported_trigger_modes, tuple):
             raise TypeError(
                 "supported_trigger_modes must be a tuple, "
@@ -636,9 +587,9 @@ class TriggerDelayMixin(PulseGenerator):
     @trigger_delay.setter
     def trigger_delay(self, value: float) -> None:
         caps = self.capabilities
-        validated = _validate_real_in_bounds(
+        validated = validate_real_in_bounds(
             value,
-            name="trigger delay",
+            "trigger delay",
             min_value=caps.min_trigger_delay,
             max_value=caps.max_trigger_delay,
         )
