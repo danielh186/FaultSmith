@@ -21,7 +21,14 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
-dependencies = []
+dependencies = [
+    "pyserial",
+]
+
+[project.optional-dependencies]
+chipwhisperer = [
+    "chipwhisperer",
+]
 
 [project.urls]
 Documentation = "https://github.com/danielh186/FaultSmith"
