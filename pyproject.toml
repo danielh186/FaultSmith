@@ -53,6 +53,9 @@ docs = [
 where = ["src"]
 exclude = ["tests"]
 
+[tool.setuptools.package-data]
+faultsmith = ["firmware/packetserial/*.[ch]"]
+
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
 
