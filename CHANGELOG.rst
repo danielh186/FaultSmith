@@ -9,6 +9,8 @@ Unreleased
   and test harness on Python 3.12+.
 * Added OpenOCD target debugging in ``faultsmith.drivers.debugging``.
 * Added SQLite experiment logging in ``faultsmith.drivers.logging``.
+* Added C sources for the target side of the PacketSerial protocol in
+  ``faultsmith.firmware``.
 
 Breaking changes to experiment logging
 --------------------------------------

@@ -28,6 +28,7 @@ Contents
    guides/device_driver_guidelines
    guides/experiment_logging
    guides/target_debugging
+   guides/target_firmware
 
 .. toctree::
    :maxdepth: 1
