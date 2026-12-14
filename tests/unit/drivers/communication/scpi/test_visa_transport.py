@@ -472,3 +472,33 @@ class TestSCPIVISATransportSpecifics:
         ):
             pass
         assert usb_dev.reattached == 1
+
+    def test_connect_closes_resource_if_configuration_fails(self) -> None:
+        """Verify an opened VISA resource is closed if post-open setup raises."""
+
+        class _FailingChunkResource(_FakeVISAResource):
+            def __init__(self) -> None:
+                self._fail_chunk = False
+                super().__init__()
+                self._fail_chunk = True
+
+            @property
+            def chunk_size(self) -> int:
+                return 65536
+
+            @chunk_size.setter
+            def chunk_size(self, value: int) -> None:
+                _ = value
+                if self._fail_chunk:
+                    raise RuntimeError("unsupported chunk_size")
+
+        resource = _FailingChunkResource()
+        rm = _FakeResourceManager(resource)
+        t = SCPIVISATransport(
+            "TCPIP0::192.168.2.157::inst0::INSTR", resource_manager=rm
+        )
+        with pytest.raises(SCPIError, match="unsupported chunk_size"):
+            t.connect()
+        assert resource.closed is True
+        assert rm.closed is False
+        assert not t.is_connected

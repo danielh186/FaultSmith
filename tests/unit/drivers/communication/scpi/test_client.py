@@ -98,8 +98,11 @@ class TestSCPIClientQueriesAndCommands:
             )
             assert scpi.query_binary_block(":WAV:DATA?") == payload
 
-            scpi.write_binary_block(":DATA:DAC ", b"\x10\x20")
-            assert transport.sent[-1] == b":DATA:DAC#12\x10\x20\n"
+            scpi.write_binary_block("  :SYST:SET ", b"\x10\x20")
+            assert transport.sent[-1] == b":SYST:SET #12\x10\x20\n"
+
+            scpi.write_binary_block(":DATA:DAC VOLATILE,", b"\x10\x20")
+            assert transport.sent[-1] == b":DATA:DAC VOLATILE,#12\x10\x20\n"
 
             with pytest.raises(ValueError, match="empty"):
                 scpi.write("   ")

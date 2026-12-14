@@ -150,7 +150,11 @@ class SCPIClient:
 
     @property
     def timeout(self) -> float:
-        """Default I/O timeout in seconds (forwarded to the transport)."""
+        """Default I/O timeout in seconds (forwarded to the transport).
+
+        Raises:
+            ValueError: If set to a non-positive or non-finite value.
+        """
         return self._transport.timeout
 
     @timeout.setter
@@ -273,7 +277,7 @@ class SCPIClient:
             ValueError: If ``prefix`` is empty or ``payload`` exceeds the
                 IEEE 488.2 length limit.
         """
-        header = prefix.strip()
+        header = prefix.lstrip()
         if not header:
             raise ValueError("SCPI binary command prefix must not be empty.")
         block = encode_binary_block(payload)
@@ -430,6 +434,8 @@ class SCPIClient:
                 returns ``0``. Defaults to ``0.05``.
 
         Raises:
+            ValueError: If ``timeout`` is not positive/finite or
+                ``poll_interval`` is negative/non-finite.
             SCPIError: If the instrument returns a value other than ``0`` or
                 ``1``.
             TimeoutError: If the instrument does not return ``1`` before

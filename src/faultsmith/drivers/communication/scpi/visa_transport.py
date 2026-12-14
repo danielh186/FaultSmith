@@ -330,16 +330,18 @@ class SCPIVISATransport(SCPITransport):
             pyvisa = _import_pyvisa()
             owned_rm = pyvisa.ResourceManager(self._backend)
             rm = owned_rm
+        resource: _VISAResource | None = None
         try:
             resource = rm.open_resource(self._resource_name, **self._open_kwargs)
             resource.timeout = max(1, round(self._timeout * 1000))
             resource.chunk_size = self._chunk_size
         except Exception as err:
+            if resource is not None:
+                with suppress(Exception):
+                    resource.close()
             if owned_rm is not None:
-                try:
+                with suppress(Exception):
                     owned_rm.close()
-                except Exception:
-                    pass
             if _is_visa_timeout(err):
                 raise TimeoutError(
                     f"Timed out opening VISA resource {self._resource_name}."

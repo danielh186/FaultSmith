@@ -107,7 +107,7 @@ class SCPISerialTransport(SCPITransport):
     def write_raw(self, data: bytes) -> None:
         if not data:
             raise ValueError("data must not be empty.")
-        self._serial.write(data)
+        self._serial.write(data, timeout=self._timeout)
 
     @requires_connection
     @override

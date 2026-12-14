@@ -46,6 +46,7 @@ from __future__ import annotations
 __doc_title__ = "SCPI Device"
 
 import os
+from contextlib import suppress
 from typing import Any, ClassVar, Self, cast, override
 
 from faultsmith.core import DeviceError, requires_connection, tag_errors
@@ -394,7 +395,11 @@ class SCPIDevice(Device):
 
     @property
     def timeout(self) -> float:
-        """Default I/O timeout in seconds."""
+        """Default I/O timeout in seconds.
+
+        Raises:
+            ValueError: If set to a non-positive or non-finite value.
+        """
         return self._scpi.timeout
 
     @timeout.setter
@@ -432,7 +437,8 @@ class SCPIDevice(Device):
                 idn = self._scpi.identify()
                 self._validate_identity(idn)
             except Exception:
-                self._scpi.disconnect()
+                with suppress(Exception):
+                    self._scpi.disconnect()
                 self._identity = None
                 raise
             self._identity = idn

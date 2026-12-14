@@ -23,6 +23,7 @@ class _FakeSerial(SerialInterface):
         """Initialize a disconnected fake serial interface."""
         self.tx = bytearray()
         self.rx = bytearray()
+        self.write_timeouts: list[float] = []
         self._hw_open = False
         super().__init__(
             port="/dev/ttyFAKE0",
@@ -47,7 +48,7 @@ class _FakeSerial(SerialInterface):
 
     @override
     def _hardware_write(self, data: bytes, timeout: float = 0.0) -> int:
-        _ = timeout
+        self.write_timeouts.append(timeout)
         self.tx.extend(data)
         return len(data)
 
@@ -177,3 +178,18 @@ class TestSCPISerialTransportSpecifics:
         ]
         logs.assert_logged(message_type=fmt.Tx, count=1)
         logs.assert_logged(message_type=fmt.Rx, count=1)
+
+    def test_write_raw_forwards_transport_timeout(
+        self, fake_serial: _FakeSerial
+    ) -> None:
+        """Verify ``write_raw()`` forwards ``self.timeout`` to ``serial.write()``.
+
+        Args:
+            fake_serial: Fake serial interface fixture.
+        """
+        with SCPISerialTransport(fake_serial, timeout=12.5) as t:
+            t.write_raw(b"*IDN?\n")
+            t.timeout = 30.0
+            t.write_raw(b"*OPC?\n")
+
+        assert fake_serial.write_timeouts == [12.5, 30.0]

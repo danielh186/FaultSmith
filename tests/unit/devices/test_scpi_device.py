@@ -277,3 +277,19 @@ class TestSCPIDeviceLifecycleAndIdentity:
             message_contains="RIGOL TECHNOLOGIES,DHO924",
             count=1,
         )
+
+    def test_connect_cleanup_disconnect_error_does_not_mask_original(self) -> None:
+        """Verify a failing cleanup ``disconnect()`` preserves the connect error."""
+
+        class _FailingDisconnectTransport(FakeSCPITransport):
+            def disconnect(self) -> None:
+                super().disconnect()
+                raise OSError("close failed")
+
+        transport = _FailingDisconnectTransport(
+            responses={"*IDN?": "OTHER,MODEL,SN,1.0"}
+        )
+        dev = _DualDevice(transport)
+        with pytest.raises(DeviceError, match="Expected Rigol instrument"):
+            dev.connect()
+        assert dev.identity is None

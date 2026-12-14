@@ -44,9 +44,20 @@ _USBTMC_IOCTL_SET_TIMEOUT: int = (1 << 30) | (4 << 16) | (_USBTMC_IOC_NR << 8) |
 #: ``_IOR(91, 18, unsigned char)`` — USB488 READ_STATUS_BYTE.
 _USBTMC488_IOCTL_READ_STB: int = (2 << 30) | (1 << 16) | (_USBTMC_IOC_NR << 8) | 18
 
+#: ``_IOR(91, 24, __u8)`` — ``bmTransferAttributes`` of the last DEV_DEP_MSG_IN
+#: header (Linux 4.20+).
+_USBTMC_IOCTL_MSG_IN_ATTR: int = (2 << 30) | (1 << 16) | (_USBTMC_IOC_NR << 8) | 24
+
+#: ``bmTransferAttributes`` bit marking the last transfer of a message (EOM).
+_USBTMC_ATTR_EOM: int = 0x01
+
 #: Default read chunk size in bytes, matching Linux kernel ``usbtmc``
 #: ``USBTMC_BUFSIZE`` (4096 bytes) for reliable multi-chunk binary transfers.
 _DEFAULT_CHUNK_SIZE: int = 4096
+
+#: Minimum timeout accepted by Linux kernel ``usbtmc`` (``USBTMC_MIN_TIMEOUT``).
+#: Values below 100 ms are rejected with ``EINVAL``.
+_USBTMC_MIN_TIMEOUT_MS: int = 100
 
 
 class SCPIUSBTMCTransport(SCPITransport):
@@ -69,6 +80,9 @@ class SCPIUSBTMCTransport(SCPITransport):
 
     #: Buffered unread bytes from the current USBTMC message.
     _rx_buf: bytearray
+
+    #: Whether the most recent ``os.read()`` filled ``_chunk_size`` bytes exactly.
+    _last_read_full: bool
 
     def __init__(
         self,
@@ -114,6 +128,7 @@ class SCPIUSBTMCTransport(SCPITransport):
         self._fd = None
         self._chunk_size = validate_positive_int(chunk_size, "chunk_size")
         self._rx_buf = bytearray()
+        self._last_read_full = False
         super().__init__(timeout=timeout, instance_id=instance_id, label=label)
 
     @property
@@ -151,7 +166,7 @@ class SCPIUSBTMCTransport(SCPITransport):
             fd: Open ``/dev/usbtmc*`` file descriptor.
             timeout: Timeout in seconds.
         """
-        timeout_ms = max(1, round(timeout * 1000))
+        timeout_ms = max(_USBTMC_MIN_TIMEOUT_MS, round(timeout * 1000))
         buf = struct.pack("I", timeout_ms)
         try:
             fcntl.ioctl(fd, _USBTMC_IOCTL_SET_TIMEOUT, buf)
@@ -182,6 +197,7 @@ class SCPIUSBTMCTransport(SCPITransport):
             os.close(fd)
             raise
         self._rx_buf.clear()
+        self._last_read_full = False
         self._fd = fd
         self._active_path = path
         self._logger.info(fmt.State("disconnected", "connected"))
@@ -193,6 +209,7 @@ class SCPIUSBTMCTransport(SCPITransport):
         self._fd = None
         self._active_path = None
         self._rx_buf.clear()
+        self._last_read_full = False
         if fd is None:
             return
         os.close(fd)
@@ -254,6 +271,7 @@ class SCPIUSBTMCTransport(SCPITransport):
             raise SCPIError(f"USBTMC read failed on {self.endpoint}: {err}") from err
         if not chunk:
             raise SCPIError(f"USBTMC device {self.endpoint} returned EOF.")
+        self._last_read_full = len(chunk) == self._chunk_size
         return chunk
 
     @requires_connection
@@ -296,17 +314,42 @@ class SCPIUSBTMCTransport(SCPITransport):
 
     @override
     def _consume_trailing_terminator(self, terminator: bytes, deadline: float) -> None:
-        # On USBTMC, any trailing terminator arrives inside the same transfer.
-        # Issuing an extra os.read() after EOM would hang waiting for a new
-        # message, so only strip a terminator already buffered in _rx_buf.
+        # On USBTMC, a trailing terminator belongs to the same message. An
+        # extra os.read() after EOM would block waiting for a new message.
         if self._rx_buf.startswith(terminator):
             del self._rx_buf[: len(terminator)]
+            return
+        if self._rx_buf or not self._last_read_full:
+            return
+        # A full chunk ended the block: read on only if the message continues.
+        # Reading after EOM would leave an unanswered DEV_DEP_MSG_IN request on
+        # the device, so ask the kernel for EOM and guess only on old kernels.
+        if self._last_transfer_ended_message() is not True:
+            super()._consume_trailing_terminator(terminator, deadline)
+
+    def _last_transfer_ended_message(self) -> bool | None:
+        """Report whether the last USBTMC transfer carried the EOM flag.
+
+        Returns:
+            ``True`` if the last DEV_DEP_MSG_IN transfer ended the message,
+            ``False`` if more of the message follows, or ``None`` if the
+            kernel does not support ``USBTMC_IOCTL_MSG_IN_ATTR``.
+        """
+        assert self._fd is not None
+        buf = bytearray(1)
+        try:
+            fcntl.ioctl(self._fd, _USBTMC_IOCTL_MSG_IN_ATTR, buf)
+        except OSError as err:
+            self._logger.debug("USBTMC_IOCTL_MSG_IN_ATTR unavailable: %s", err)
+            return None
+        return bool(buf[0] & _USBTMC_ATTR_EOM)
 
     @requires_connection
     @override
     def clear(self) -> None:
         assert self._fd is not None
         self._rx_buf.clear()
+        self._last_read_full = False
         try:
             fcntl.ioctl(self._fd, _USBTMC_IOCTL_CLEAR)
         except OSError as err:

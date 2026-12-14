@@ -80,7 +80,11 @@ class SCPITransport(ABC):
 
     @property
     def timeout(self) -> float:
-        """Default I/O timeout in seconds."""
+        """Default I/O timeout in seconds.
+
+        Raises:
+            ValueError: If set to a non-positive or non-finite value.
+        """
         return self._timeout
 
     @timeout.setter
