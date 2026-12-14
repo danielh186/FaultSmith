@@ -11,6 +11,12 @@ from .device_base import (
     requires_connection,
 )
 from .device_mixins import Recoverable, Resettable, recoverable
+from .scpi_device import (
+    SCPIDevice,
+    SerialConnectable,
+    TCPConnectable,
+    USBTMCConnectable,
+)
 
 __all__ = [
     "Device",
@@ -18,6 +24,10 @@ __all__ = [
     "NotConnectedError",
     "Recoverable",
     "Resettable",
+    "SCPIDevice",
+    "SerialConnectable",
+    "TCPConnectable",
+    "USBTMCConnectable",
     "recoverable",
     "requires_connection",
 ]
