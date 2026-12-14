@@ -53,3 +53,18 @@ args = []             # e.g. ["-f", "board/esp32c6-builtin.cfg"]
 # args = ["-f", "board/esp32c6-builtin.cfg", "-c", "adapter serial 11:22:33:44:55:66"]
 # reset_serial = "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_11:22:33:44:55:66-if00"
 # ram_address = 0x40850000
+
+[scpi]
+# Optional SCPI instrument for network (TCP/LXI) and/or USBTMC HIL tests.
+# At least one of host, usbtmc_path, or usb_vid/usb_pid/usb_serial is needed.
+# host = "192.168.2.157"      # env: FAULTSMITH_HIL_SCPI_HOST
+# port = 5025                 # env: FAULTSMITH_HIL_SCPI_PORT
+# usbtmc_path = ""            # e.g. "/dev/usbtmc0" (env: FAULTSMITH_HIL_SCPI_USBTMC)
+# usb_vid = "1ab1"            # env: FAULTSMITH_HIL_SCPI_USB_VID
+# usb_pid = "044c"            # env: FAULTSMITH_HIL_SCPI_USB_PID
+# usb_serial = ""             # env: FAULTSMITH_HIL_SCPI_USB_SERIAL
+# visa_resource = ""          # e.g. "TCPIP0::192.168.2.157::inst0::INSTR"
+#                             # (env: FAULTSMITH_HIL_SCPI_VISA_RESOURCE)
+# visa_usb_resource = ""      # e.g. "USB0::0x1AB1::0x044C::DHO9A...::INSTR"
+#                             # (env: FAULTSMITH_HIL_SCPI_VISA_USB_RESOURCE)
+# visa_backend = "@py"        # env: FAULTSMITH_HIL_SCPI_VISA_BACKEND
