@@ -30,6 +30,11 @@ dependencies = [
 chipwhisperer = [
     "chipwhisperer",
 ]
+visa = [
+    "pyvisa",
+    "pyvisa-py",
+    "pyusb",
+]
 
 [project.urls]
 Documentation = "https://github.com/danielh186/FaultSmith"
