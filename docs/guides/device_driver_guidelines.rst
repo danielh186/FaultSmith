@@ -28,9 +28,10 @@ devices into three layers:
   :class:`~faultsmith.drivers.power.usb_power.USBPower`). **Drivers must never import**
   :mod:`faultsmith.devices`.
 * :mod:`faultsmith.devices` — Concrete hardware controllers subclassing
-  :class:`~faultsmith.devices.abstract.Device` (plus optional capability mixins
-  such as :class:`~faultsmith.devices.abstract.Resettable`) and composing
-  drivers.
+  :class:`~faultsmith.devices.abstract.Device` (or
+  :class:`~faultsmith.devices.abstract.scpi_device.SCPIDevice` for SCPI
+  instruments — see :ref:`scpi-guide`), plus optional capability mixins such as
+  :class:`~faultsmith.devices.abstract.Resettable`, and composing drivers.
 
 Standard Attribute & Property Conventions
 =========================================
