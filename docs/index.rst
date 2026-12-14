@@ -26,6 +26,7 @@ Contents
 
    logging/index
    guides/device_driver_guidelines
+   guides/experiment_logging
    guides/target_debugging
 
 .. toctree::
