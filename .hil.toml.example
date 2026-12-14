@@ -17,3 +17,39 @@ serial_id = ""
 # Set to true only when the configured device is on a PPPS-capable hub and safe
 # to power-cycle during HIL tests (env: FAULTSMITH_HIL_USB_POWER_SWITCHING):
 # power_switching = false
+
+[openocd]
+# Arguments selecting your debug probe and target. Required for the OpenOCD HIL
+# tests; they reset the target (env: FAULTSMITH_HIL_OPENOCD_ARGS, one string).
+args = []             # e.g. ["-f", "board/esp32c6-builtin.cfg"]
+# executable = "openocd"  # env: FAULTSMITH_HIL_OPENOCD_EXECUTABLE
+# [address, bits] of a register whose bits, when set, reset the chip; enables the
+# reset detection test (ESP32-C3: RTC_CNTL_OPTIONS0.SW_SYS_RST):
+# reset_write = [0x60008000, 0x80000000]
+# Alternative for chips where such a write hangs the debugger (ESP32-C6): serial
+# port whose RTS line resets the board:
+# reset_serial = "/dev/ttyACM0"
+# [path, address] pairs of raw binaries to program, OVERWRITING flash; enables
+# the flash test:
+# flash = [["build/app.bin", 0x10000]]
+# To also check that the flashed program runs, build tests/hil/firmware with
+# ESP-IDF (see its CMakeLists.txt), flash its three images (offsets in
+# <build>/flash_args) and give its ELF file and the toolchain's nm:
+# elf = "gitignore-dir/hil/build_esp32c6/faultsmith_hil.elf"
+# nm = "riscv32-esp-elf-nm"
+# Free RAM word that may be overwritten and restored; enables the memory write
+# test (env: FAULTSMITH_HIL_OPENOCD_RAM_ADDRESS):
+# ram_address = 0x40850000
+
+# To test several boards in one run, give each its own table instead. Keys of
+# [openocd] apply to all of them. Identical probes must be told apart by their
+# USB serial (see /dev/serial/by-id/).
+# [openocd.targets.esp32c3]
+# args = ["-f", "board/esp32c3-builtin.cfg", "-c", "adapter serial AA:BB:CC:DD:EE:FF"]
+# reset_write = [0x60008000, 0x80000000]
+# ram_address = 0x3FC90000
+#
+# [openocd.targets.esp32c6]
+# args = ["-f", "board/esp32c6-builtin.cfg", "-c", "adapter serial 11:22:33:44:55:66"]
+# reset_serial = "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_11:22:33:44:55:66-if00"
+# ram_address = 0x40850000
