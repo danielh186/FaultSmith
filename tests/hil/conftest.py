@@ -3,12 +3,15 @@
 """Fixtures and configuration loader for Hardware-in-the-Loop (HIL) tests."""
 
 import os
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from faultsmith.drivers.misc.usb_utils import USBPort
 
 #: Repository root directory.
 _REPO_ROOT: Path = Path(__file__).resolve().parents[2]
@@ -58,6 +61,38 @@ class GrblHalHILConfig:
 
     #: WCS index (``1..9``) temporarily used for WCS tests and restored afterwards.
     test_wcs: int = 9
+
+
+@dataclass(frozen=True)
+class SCPIHILConfig:
+    """Configuration for a physical SCPI instrument in SCPI HIL tests."""
+
+    #: Instrument hostname or IP address for raw TCP / LXI tests (optional).
+    host: str = ""
+
+    #: Raw SCPI TCP port number.
+    port: int = 5025
+
+    #: Explicit ``/dev/usbtmc*`` path (optional).
+    usbtmc_path: str = ""
+
+    #: USB vendor ID for USBTMC auto-discovery (4-char hex, optional).
+    usb_vid: str = ""
+
+    #: USB product ID for USBTMC auto-discovery (4-char hex, optional).
+    usb_pid: str = ""
+
+    #: USB serial number for USBTMC auto-discovery (optional).
+    usb_serial: str = ""
+
+    #: Optional PyVISA resource string (requires ``faultsmith[visa]``).
+    visa_resource: str = ""
+
+    #: Optional PyVISA USB resource string (requires ``faultsmith[visa]`` + ``pyusb``).
+    visa_usb_resource: str = ""
+
+    #: PyVISA backend selector for VISA HIL tests.
+    visa_backend: str = "@py"
 
 
 def load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
@@ -333,3 +368,93 @@ def grblhal_hil_config(hil_config: dict[str, Any]) -> GrblHalHILConfig:
         allow_motion=allow_motion,
         test_wcs=test_wcs,
     )
+
+
+@pytest.fixture(scope="session")
+def scpi_hil_config(hil_config: dict[str, Any]) -> SCPIHILConfig:
+    """Resolve SCPI HIL test parameters from environment variables or ``.hil.toml``.
+
+    Skips the test when neither TCP nor USBTMC connection settings are provided.
+
+    Args:
+        hil_config: Parsed ``.hil.toml`` configuration dictionary.
+
+    Returns:
+        Populated :class:`SCPIHILConfig`.
+    """
+    scpi_cfg = hil_config.get("scpi", {})
+    host = _resolve_usb_str(scpi_cfg, "FAULTSMITH_HIL_SCPI_HOST", "host")
+    port_env = os.environ.get("FAULTSMITH_HIL_SCPI_PORT")
+    raw_port = int(port_env) if port_env else scpi_cfg.get("port", 5025)
+    if not isinstance(raw_port, int) or isinstance(raw_port, bool):
+        raise pytest.UsageError(
+            f"[scpi].port in .hil.toml must be an integer, got {raw_port!r}."
+        )
+    usbtmc_path = _resolve_usb_str(
+        scpi_cfg, "FAULTSMITH_HIL_SCPI_USBTMC", "usbtmc_path"
+    )
+    usb_vid = _resolve_usb_str(scpi_cfg, "FAULTSMITH_HIL_SCPI_USB_VID", "usb_vid")
+    usb_pid = _resolve_usb_str(scpi_cfg, "FAULTSMITH_HIL_SCPI_USB_PID", "usb_pid")
+    usb_serial = _resolve_usb_str(
+        scpi_cfg, "FAULTSMITH_HIL_SCPI_USB_SERIAL", "usb_serial"
+    )
+    visa_resource = _resolve_usb_str(
+        scpi_cfg, "FAULTSMITH_HIL_SCPI_VISA_RESOURCE", "visa_resource"
+    )
+    visa_usb_resource = _resolve_usb_str(
+        scpi_cfg, "FAULTSMITH_HIL_SCPI_VISA_USB_RESOURCE", "visa_usb_resource"
+    )
+    visa_backend = (
+        _resolve_usb_str(scpi_cfg, "FAULTSMITH_HIL_SCPI_VISA_BACKEND", "visa_backend")
+        or "@py"
+    )
+    if not any(
+        (
+            host,
+            usbtmc_path,
+            usb_vid,
+            usb_pid,
+            usb_serial,
+            visa_resource,
+            visa_usb_resource,
+        )
+    ):
+        pytest.skip(
+            "SCPI HIL instrument not configured. Set FAULTSMITH_HIL_SCPI_* "
+            "or [scpi] in .hil.toml."
+        )
+    return SCPIHILConfig(
+        host=host,
+        port=raw_port,
+        usbtmc_path=usbtmc_path,
+        usb_vid=usb_vid,
+        usb_pid=usb_pid,
+        usb_serial=usb_serial,
+        visa_resource=visa_resource,
+        visa_usb_resource=visa_usb_resource,
+        visa_backend=visa_backend,
+    )
+
+
+def wait_for_usbtmc_ready(
+    target: USBPort | str,
+    *,
+    timeout: float = 2.0,
+    poll: float = 0.05,
+) -> None:
+    """Wait briefly for ``/dev/usbtmc*`` to exist and be R/W after driver reattach.
+
+    Args:
+        target: :class:`USBPort` or explicit ``/dev/usbtmc*`` path string.
+        timeout: Maximum wait time in seconds. Defaults to ``2.0``.
+        poll: Poll interval in seconds. Defaults to ``0.05``.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            path = target.usbtmc() if isinstance(target, USBPort) else target
+        except LookupError:
+            path = ""
+        if path and os.access(path, os.R_OK | os.W_OK):
+            return
+        time.sleep(poll)
