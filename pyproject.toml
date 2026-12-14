@@ -63,6 +63,7 @@ pythonpath = ["."]
 testpaths = ["tests"]
 markers = [
     "hil: Hardware-in-the-loop tests requiring physical devices (opt-in via --run-hil)",
+    "openocd: Hardware-in-the-loop tests requiring a debug probe and target",
 ]
 
 [tool.coverage.run]
@@ -183,3 +184,7 @@ python = ".venv"
 
 [tool.ty.src]
 include = ["src", "tests"]
+
+[tool.codespell]
+# "hart" is the RISC-V term for a hardware thread.
+ignore-words-list = "hart"

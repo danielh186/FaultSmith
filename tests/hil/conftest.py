@@ -43,7 +43,7 @@ class USBHILConfig:
     power_switching: bool = False
 
 
-def _load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
+def load_hil_toml(config_path: Path = _HIL_CONFIG_PATH) -> dict[str, Any]:
     """Load optional local ``.hil.toml`` file from the repository root.
 
     Args:
@@ -66,7 +66,7 @@ def hil_config() -> dict[str, Any]:
     Returns:
         Dictionary loaded from ``.hil.toml`` or an empty dict.
     """
-    return _load_hil_toml()
+    return load_hil_toml()
 
 
 def _resolve_usb_str(usb_cfg: dict[str, Any], env_key: str, toml_key: str) -> str:

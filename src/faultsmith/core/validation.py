@@ -1,10 +1,12 @@
 # Copyright (c) 2026 Daniel Hahn, All Rights Reserved
 
-"""Shared numeric and bounds validation helpers for devices and drivers."""
+"""Shared argument validation helpers for devices and drivers."""
 
 from __future__ import annotations
 
 import math
+import os
+from pathlib import Path
 
 
 def validate_finite_real(
@@ -151,7 +153,30 @@ def validate_positive_int(value: object, name: str) -> int:
     return validate_int(value, name, min_value=1)
 
 
+def resolve_existing_file_path(path: str | os.PathLike[str], name: str) -> Path:
+    """Resolve ``path`` to the absolute path of an existing file.
+
+    A leading ``~`` is expanded to the home directory, relative paths are taken
+    from the current working directory and symbolic links are followed.
+
+    Args:
+        path: Candidate file path.
+        name: Human-readable parameter name for error messages.
+
+    Returns:
+        Absolute, resolved path.
+
+    Raises:
+        FileNotFoundError: If nothing or something other than a file is there.
+    """
+    resolved = Path(path).expanduser().resolve()
+    if not resolved.is_file():
+        raise FileNotFoundError(f"{name} is not an existing file: {resolved}")
+    return resolved
+
+
 __all__ = [
+    "resolve_existing_file_path",
     "validate_finite_real",
     "validate_int",
     "validate_non_negative_finite",

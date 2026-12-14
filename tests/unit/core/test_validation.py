@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from faultsmith.core import (
+    resolve_existing_file_path,
     validate_finite_real,
     validate_int,
     validate_non_negative_finite,
@@ -107,3 +109,51 @@ class TestValidateInt:
             validate_positive_int(0, "count")
         with pytest.raises(ValueError, match="<= 5"):
             validate_int(6, "count", max_value=5)
+
+
+class TestResolveExistingFilePath:
+    """Unit tests for resolving paths of existing files."""
+
+    @pytest.mark.parametrize("given", ["fw.bin", "./sub/../fw.bin", "~/fw.bin"])
+    def test_returns_absolute_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: str
+    ) -> None:
+        """Relative and ``~`` paths resolve to the same absolute file.
+
+        Args:
+            tmp_path: Temporary directory acting as cwd and home.
+            monkeypatch: Pytest monkeypatch fixture.
+            given: Path spelling under test.
+        """
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "fw.bin").write_bytes(b"")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("HOME", str(tmp_path))
+
+        result = resolve_existing_file_path(given, "path")
+
+        assert result == (tmp_path / "fw.bin").resolve()
+
+    def test_accepts_path_objects_and_follows_links(self, tmp_path: Path) -> None:
+        """A symbolic link resolves to its target.
+
+        Args:
+            tmp_path: Temporary directory.
+        """
+        target = tmp_path / "real.bin"
+        target.write_bytes(b"")
+        link = tmp_path / "link.bin"
+        link.symlink_to(target)
+
+        assert resolve_existing_file_path(link, "path") == target.resolve()
+
+    @pytest.mark.parametrize("name", ["missing.bin", "."])
+    def test_rejects_anything_but_a_file(self, tmp_path: Path, name: str) -> None:
+        """Missing paths and directories are refused, naming the parameter.
+
+        Args:
+            tmp_path: Temporary directory.
+            name: Entry below ``tmp_path``.
+        """
+        with pytest.raises(FileNotFoundError, match="image is not an existing file"):
+            resolve_existing_file_path(tmp_path / name, "image")
