@@ -1005,7 +1005,9 @@ class GrblHalController(Device, Resettable, XYZStage):
 
         The call is strictly synchronous: it returns only after the controller
         answered with ``ok`` or ``error:``, so replies never shift between
-        commands.
+        commands. A restart banner instead of a reply means that a soft reset
+        (``0x18``) discarded the command, for example one written by another
+        thread through :meth:`send_realtime`.
 
         Args:
             command: G-code or GRBL command string (e.g. ``"G1 X10 F1000"``).
@@ -1018,7 +1020,8 @@ class GrblHalController(Device, Resettable, XYZStage):
         Raises:
             ValueError: If ``timeout`` is non-positive or non-finite.
             ~faultsmith.drivers.positioning.xyz_stage.AlarmError: If the
-                controller emits an ``ALARM:...`` line.
+                controller emits an ``ALARM:...`` line, or restarts before it
+                answered the command.
             ~faultsmith.core.errors.DeviceError: If the controller rejects the
                 command with ``error:...``.
             TimeoutError: If ``ok`` is not received within ``timeout``. The
@@ -1055,6 +1058,10 @@ class GrblHalController(Device, Resettable, XYZStage):
                 # alarm line. Keep reading so that reply is not left buffered.
                 alarm = line
                 continue
+            if line.startswith("Grbl"):
+                # "Grbl 1.1h [...]" or "GrblHAL 1.1f [...]": no ok will follow.
+                self._serial.flush_input()
+                raise AlarmError(f"Controller restarted before answering '{command}'.")
             if line == "ok":
                 if alarm is not None:
                     raise self._alarm_error(command, alarm)

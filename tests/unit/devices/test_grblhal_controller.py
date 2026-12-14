@@ -477,6 +477,24 @@ class TestGrblHalMotionAndProtocol:
         with pytest.raises(AlarmError, match="exceeds machine travel"):
             ctrl.send_gcode("G1 X5")
 
+    @pytest.mark.parametrize(
+        "banner",
+        ["Grbl 1.1h ['$' for help]", "ALARM:6\r\nGrblHAL 1.1f ['$' for help]"],
+    )
+    def test_restart_banner_aborts_pending_command(self, banner: str) -> None:
+        """Verify a soft reset during homing raises without waiting for ``ok``.
+
+        Args:
+            banner: Firmware output that replaces the reply to ``$H``.
+        """
+        ctrl, fake = _make_controller()
+        ctrl.connect()
+
+        fake.next_gcode_error = banner
+        with pytest.raises(AlarmError, match=r"restarted before answering '\$H'"):
+            ctrl.home()
+        assert ctrl.get_parameters().G54 == (0.0, 0.0, 0.0)
+
     def test_timeout_flushes_buffered_input(self) -> None:
         """Verify a command timeout drops partial data so it cannot shift replies."""
         ctrl, fake = _make_controller()
