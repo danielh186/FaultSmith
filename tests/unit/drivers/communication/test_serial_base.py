@@ -35,6 +35,7 @@ class _FakeSerial(SerialInterface):
         self.fail_on_read: Exception | None = None
         self.fail_on_write: Exception | None = None
         self.rx_buffer_capacity = 64
+        self.max_read_chunk: int | None = None
 
     def push_rx(self, data: bytes) -> None:
         """Stage inbound bytes into the fake hardware RX buffer."""
@@ -76,7 +77,10 @@ class _FakeSerial(SerialInterface):
         if self.fail_on_read is not None:
             raise self.fail_on_read
         with self.hw_lock:
-            return len(self.rx_buf)
+            pending = len(self.rx_buf)
+            if self.max_read_chunk is None:
+                return pending
+            return min(pending, self.max_read_chunk)
 
     @override
     def _hardware_out_waiting(self) -> int:
@@ -360,13 +364,9 @@ class TestSerialInterfaceIOAndThreading:
                 return orig_read(num=num, timeout=timeout)
 
             iface._hardware_read = _read_then_fail  # type: ignore[method-assign] - inject mid-read SerialError in test
-            iface.push_rx(b"AB")
-            timer = threading.Timer(0.01, iface.push_rx, args=(b"CD",))
-            timer.start()
-            try:
-                assert iface.read_bytes(4, timeout=0.1) == b"AB"
-            finally:
-                timer.join()
+            iface.max_read_chunk = 2
+            iface.push_rx(b"ABCD")
+            assert iface.read_bytes(4, timeout=0.1) == b"AB"
             with pytest.raises(SerialError, match="link lost"):
                 iface.read_bytes(1, timeout=0.05)
 
@@ -453,14 +453,10 @@ class TestSerialInterfaceIOAndThreading:
         with _FakeSerial(
             use_rx_thread=False, rx_queue_size=4, overflow_strategy="wrap"
         ) as wrap_iface:
-            wrap_iface.push_rx(b"ABC")
-            timer = threading.Timer(0.01, wrap_iface.push_rx, args=(b"DEF",))
-            timer.start()
-            try:
-                with pytest.raises(TimeoutError, match="ABCDEF"):
-                    wrap_iface.read_until(b"\n", timeout=0.05)
-            finally:
-                timer.join()
+            wrap_iface.max_read_chunk = 3
+            wrap_iface.push_rx(b"ABCDEF")
+            with pytest.raises(TimeoutError, match="ABCDEF"):
+                wrap_iface.read_until(b"\n", timeout=0.05)
             assert wrap_iface.read_bytes(timeout=0.0) == b"CDEF"
 
     def test_read_and_peek_edge_cases(self) -> None:
