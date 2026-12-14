@@ -917,3 +917,35 @@ def test_resolve_tty_path_rejects_empty(value: str) -> None:
     """
     with pytest.raises(ValueError, match="must not be empty"):
         resolve_tty_path(value)
+
+
+def test_usbtmc_discovery_single_multiple_and_missing(sysfs: _FakeSysfs) -> None:
+    """Verify ``USBPort.usbtmcs()`` and ``USBPort.usbtmc()`` resolve ``usbmisc`` nodes.
+
+    Args:
+        sysfs: Fake sysfs tree fixture.
+    """
+    sysfs.add_root_hub(3)
+    dev_dir = sysfs.add_device(
+        "3-1",
+        attrs={"idVendor": "1ab1", "idProduct": "044c"},
+        interfaces={"1.0": []},
+    )
+    (dev_dir / "3-1:1.0" / "usbmisc" / "usbtmc4").mkdir(parents=True)
+
+    port = USBPort("3-1", sys_root=sysfs.root)
+    assert port.usbtmcs() == ["/dev/usbtmc4"]
+    assert port.usbtmc() == "/dev/usbtmc4"
+
+    # Second USBTMC node makes single-node lookup ambiguous.
+    (dev_dir / "3-1:1.0" / "usbmisc" / "usbtmc10").mkdir(parents=True)
+    assert port.usbtmcs() == ["/dev/usbtmc4", "/dev/usbtmc10"]
+    with pytest.raises(USBDeviceAmbiguousError, match="usbtmc4.*usbtmc10"):
+        port.usbtmc()
+
+    # Device with no USBTMC interface.
+    sysfs.add_device("3-2", attrs={"idVendor": "0403", "idProduct": "6001"})
+    other = USBPort("3-2", sys_root=sysfs.root)
+    assert other.usbtmcs() == []
+    with pytest.raises(USBDeviceNotFoundError, match="no USBTMC"):
+        other.usbtmc()

@@ -123,6 +123,9 @@ _PORT_NUM_RE: re.Pattern[str] = re.compile(r"\d+")
 #: TTY device name (e.g. ``ttyACM0``, ``ttyUSB12``), excluding ``tty`` itself.
 _TTY_NAME_RE: re.Pattern[str] = re.compile(r"tty[A-Za-z]*\d+")
 
+#: USBTMC device name (e.g. ``usbtmc0``, ``usbtmc4``).
+_USBTMC_NAME_RE: re.Pattern[str] = re.compile(r"usbtmc\d+")
+
 #: Search criteria of :meth:`USBPort.find_all` mapped to sysfs attribute files.
 _CRITERIA_ATTRS: dict[str, str] = {
     "vendor_id": "idVendor",
@@ -521,6 +524,58 @@ class USBPort:
             )
         return ttys[0]
 
+    def usbtmcs(self, *, dev_root: Path = _DEFAULT_DEV_ROOT) -> list[str]:
+        """Return the USBTMC device paths of the device on this port.
+
+        Only the device's own interfaces are searched. If the port holds a
+        hub, USBTMC nodes of devices behind that hub are not included.
+
+        Args:
+            dev_root: Root of the devfs tree. Defaults to ``Path("/dev")``.
+
+        Returns:
+            USBTMC device paths such as ``["/dev/usbtmc0"]``; empty if the
+            device has no USBTMC interface.
+
+        Raises:
+            USBDeviceNotFoundError: If no device is connected to this port.
+        """
+        interface_dirs = self._interface_dirs(self._connected_dir())
+        try:
+            names = [name for iface in interface_dirs for name in _usbtmc_names(iface)]
+        except FileNotFoundError as err:
+            raise USBDeviceNotFoundError(
+                f"USB device on port {self.name} disappeared while being read."
+            ) from err
+        return [str(dev_root / name) for name in dict.fromkeys(names)]
+
+    def usbtmc(self, *, dev_root: Path = _DEFAULT_DEV_ROOT) -> str:
+        """Return the single USBTMC device path of the device on this port.
+
+        Args:
+            dev_root: Root of the devfs tree. Defaults to ``Path("/dev")``.
+
+        Returns:
+            The USBTMC path, e.g. ``"/dev/usbtmc0"``.
+
+        Raises:
+            USBDeviceNotFoundError: If no device is connected to this port or
+                the device has no USBTMC interface.
+            USBDeviceAmbiguousError: If the device has several USBTMC nodes;
+                pick one from :meth:`usbtmcs` instead.
+        """
+        nodes = self.usbtmcs(dev_root=dev_root)
+        if not nodes:
+            raise USBDeviceNotFoundError(
+                f"USB device on port {self.name} has no USBTMC interface."
+            )
+        if len(nodes) > 1:
+            raise USBDeviceAmbiguousError(
+                f"USB device on port {self.name} has several USBTMC nodes "
+                f"({', '.join(nodes)}); pick one from usbtmcs()."
+            )
+        return nodes[0]
+
     def _connected_dir(self) -> Path:
         """Return :attr:`sysfs_dir`, checking that a device is connected.
 
@@ -755,6 +810,29 @@ def _tty_names(interface_dir: Path) -> list[str]:
     if class_dir.is_dir():
         names.update(
             e.name for e in class_dir.iterdir() if _TTY_NAME_RE.fullmatch(e.name)
+        )
+    return sorted(names, key=_natural_key)
+
+
+def _usbtmc_names(interface_dir: Path) -> list[str]:
+    """Return the USBTMC device names below one USB interface directory.
+
+    Covers the standard ``usbmisc`` class layout
+    (``<interface>/usbmisc/usbtmc0``) as well as direct entries.
+
+    Args:
+        interface_dir: Sysfs directory of a USB interface.
+
+    Returns:
+        USBTMC device names, naturally sorted.
+    """
+    names = {
+        e.name for e in interface_dir.iterdir() if _USBTMC_NAME_RE.fullmatch(e.name)
+    }
+    class_dir = interface_dir / "usbmisc"
+    if class_dir.is_dir():
+        names.update(
+            e.name for e in class_dir.iterdir() if _USBTMC_NAME_RE.fullmatch(e.name)
         )
     return sorted(names, key=_natural_key)
 
