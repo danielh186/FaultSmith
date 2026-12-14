@@ -26,6 +26,7 @@ Contents
 
    logging/index
    guides/device_driver_guidelines
+   guides/grblhal_stage_gui
 
 .. toctree::
    :maxdepth: 1
