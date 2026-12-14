@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "pyserial",
+    "sqlalchemy>=2.0",
 ]
 
 [project.optional-dependencies]

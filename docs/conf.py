@@ -213,6 +213,38 @@ def autodoc_process_docstring(
             del lines[0:1]
 
 
+def autodoc_skip_member(
+    app: Sphinx,
+    what: str,
+    name: str,
+    obj: Any,
+    skip: bool,
+    options: dict[str, Any],
+) -> bool:
+    """Skip SQLAlchemy ``DeclarativeBase`` metadata/registry descriptors.
+
+    SQLAlchemy's ``DeclarativeBase.metadata`` docstring contains internal
+    ``:ref:`` targets (such as ``orm_declarative_metadata``) that cannot
+    resolve without SQLAlchemy's own Sphinx inventory.
+
+    Args:
+        app: The Sphinx application object.
+        what: Type of object being documented.
+        name: Name of the member under consideration.
+        obj: The member object itself.
+        skip: Current skip decision from autodoc.
+        options: Active autodoc directive options.
+
+    Returns:
+        ``True`` to omit the member from generated docs, otherwise ``skip``.
+    """
+    if name in {"metadata", "registry"} and type(obj).__module__.startswith(
+        "sqlalchemy."
+    ):
+        return True
+    return skip
+
+
 def setup(app: Sphinx) -> None:
     """Register autodoc docstring processing hooks.
 
@@ -220,6 +252,7 @@ def setup(app: Sphinx) -> None:
         app: The Sphinx application object.
     """
     app.connect("autodoc-process-docstring", autodoc_process_docstring)
+    app.connect("autodoc-skip-member", autodoc_skip_member)
 
 
 # -- General Configuration ---------------------------------------------------

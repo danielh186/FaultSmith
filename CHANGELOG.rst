@@ -8,6 +8,28 @@ Unreleased
 * Re-initialized repository foundation, packaging, CI, documentation scaffold,
   and test harness on Python 3.12+.
 * Added OpenOCD target debugging in ``faultsmith.drivers.debugging``.
+* Added SQLite experiment logging in ``faultsmith.drivers.logging``.
+
+Breaking changes to experiment logging
+--------------------------------------
+
+Compared with the SQLite logger before the re-initialization:
+
+* ``extend_existing_db`` and ``overwrite_existing_db`` booleans are replaced by
+  ``existing_db: ExistingDBPolicy`` (``AUTO_INCREMENT``, ``EXTEND``,
+  ``OVERWRITE``, ``FAIL``).
+* Passing ``DefaultGlitchData`` (or any abstract subclass) directly as
+  ``glitch_model`` now raises ``TypeError``.
+* Foreign keys are enforced (``PRAGMA foreign_keys=ON``), so unregistered
+  non-``None`` ``result`` values raise ``sqlalchemy.exc.IntegrityError``.
+* ``add_data()`` raises on database errors (after lock retries) instead of
+  printing and returning ``None``.
+* Structured logging via ``faultsmith.log`` replaces ``print()`` output.
+* ``close()`` disposes the engine and marks the logger closed; subsequent
+  operations raise ``RuntimeError``.
+* ``engine`` and ``session`` are no longer exposed as public attributes; use
+  ``get_metadata()``, ``get_categories()``, and ``get_data()``, or open
+  ``db_path`` directly for external queries.
 
 Breaking changes to target debugging
 ------------------------------------
