@@ -272,7 +272,9 @@ extensions = [
 
 autodoc_default_options = {
     "members": True,
-    "inherited-members": True,
+    # Skip what GUI and thread classes inherit: the standard library docstrings
+    # of these bases are not valid reST.
+    "inherited-members": "object,Tk,Frame,Misc,Wm,Pack,Place,Grid,Thread",
     "show-inheritance": True,
     "member-order": "bysource",
 }

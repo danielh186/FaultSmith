@@ -27,6 +27,7 @@ Contents
    logging/index
    guides/device_driver_guidelines
    guides/experiment_logging
+   guides/grblhal_stage_gui
    guides/target_debugging
    guides/target_firmware
 

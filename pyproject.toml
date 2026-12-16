@@ -31,6 +31,9 @@ chipwhisperer = [
     "chipwhisperer",
 ]
 
+[project.scripts]
+faultsmith-grblhal-gui = "faultsmith.gui.grblhal_stage.app:main"
+
 [project.urls]
 Documentation = "https://github.com/danielh186/FaultSmith"
 Source = "https://github.com/danielh186/FaultSmith"
