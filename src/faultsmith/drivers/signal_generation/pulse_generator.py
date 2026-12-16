@@ -240,10 +240,10 @@ class PulseGeneratorCapabilities:
     #: Maximum number of pulses that can be generated per trigger event (>= 1).
     max_num_pulses: int = 1
 
-    #: Minimum supported distance between pulses in nanoseconds.
+    #: Minimum supported rising-edge-to-rising-edge distance between pulses in ns.
     min_pulse_distance: float = 0.0
 
-    #: Maximum supported distance between pulses in nanoseconds.
+    #: Maximum supported rising-edge-to-rising-edge distance between pulses in ns.
     max_pulse_distance: float = 0.0
 
     #: Resolution step size of the pulse distance in nanoseconds.
@@ -376,9 +376,13 @@ class PulseGenerator(ABC):
     def pulse_distance(self) -> float | Sequence[float]:
         """Distance(s) between consecutive pulses in nanoseconds.
 
+        Measured from the rising (leading) edge of pulse *i* to the rising
+        (leading) edge of pulse *i + 1*.
+
         Returns:
-            Pulse distance in nanoseconds, or a sequence of distances when
-            individual pulse distances are configured.
+            Pulse distance in nanoseconds (rising-edge to rising-edge), or a
+            sequence of distances when individual pulse distances are
+            configured.
         """
 
     @property
@@ -498,8 +502,12 @@ class MultiplePulsesMixin(PulseGenerator):
     def pulse_distance(self) -> float | Sequence[float]:
         """Distance(s) between consecutive pulses in nanoseconds.
 
+        Measured from the rising (leading) edge of pulse *i* to the rising
+        (leading) edge of pulse *i + 1*.
+
         Returns:
-            Pulse distance in nanoseconds, or a sequence of distances.
+            Pulse distance in nanoseconds (rising-edge to rising-edge), or a
+            sequence of distances.
 
         Raises:
             TypeError: If the assigned value (or any element) is not a real
