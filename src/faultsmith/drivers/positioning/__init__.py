@@ -30,6 +30,7 @@ from .grbl_parsers import (
 from .xyz_stage import (
     AlarmError,
     NotHomedError,
+    OutOfTravelError,
     PositioningError,
     SafetyZoneError,
     StageState,
@@ -47,6 +48,7 @@ __all__ = [
     "GRBLStatus",
     "NotHomedError",
     "OptionalPoint3D",
+    "OutOfTravelError",
     "PlannedSegment",
     "Point3D",
     "PositioningError",

@@ -704,6 +704,9 @@ class GrblHalController(Device, Resettable, XYZStage):
                 controller is in :attr:`StageState.ALARM`.
             ~faultsmith.drivers.positioning.xyz_stage.NotHomedError: If the
                 stage is not homed.
+            ~faultsmith.drivers.positioning.xyz_stage.OutOfTravelError: If any
+                planned segment ends outside the machine travel range (no
+                motion commands are sent).
             ~faultsmith.drivers.positioning.xyz_stage.SafetyZoneError: If any
                 planned segment intersects an unexempted unsafe zone (no motion
                 commands are sent).
@@ -775,6 +778,7 @@ class GrblHalController(Device, Resettable, XYZStage):
         if not segments:
             return
 
+        self._validate_segments_in_workspace(segments)
         self._validate_segments_safe(segments)
 
         axis_names = ("X", "Y", "Z")
@@ -970,6 +974,10 @@ class GrblHalController(Device, Resettable, XYZStage):
     def unlock_alarm(self, *, soft_reset: bool = False) -> None:
         """Unlock a GRBL alarm state using ``$X`` (and optional soft reset).
 
+        A travel-limit alarm (``ALARM:2``) is only cleared by ``$X`` after a
+        soft reset, so use ``soft_reset=True`` for it. The soft reset also
+        stops motion and discards queued commands.
+
         Args:
             soft_reset: If ``True``, send soft reset (``0x18``) before ``$X``.
                 Defaults to ``False``.
@@ -991,7 +999,8 @@ class GrblHalController(Device, Resettable, XYZStage):
             self.wait_until_idle(timeout=self._command_timeout)
         except (AlarmError, DeviceError) as err:
             raise AlarmError(
-                "Failed to unlock alarm; power cycling the controller may be required."
+                f"Failed to unlock alarm: {err} If the alarm was a travel limit "
+                "(ALARM:2), the controller needs a soft reset (0x18) first."
             ) from err
 
     @requires_connection

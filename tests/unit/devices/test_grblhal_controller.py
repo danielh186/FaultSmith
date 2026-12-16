@@ -15,6 +15,7 @@ from faultsmith.drivers.communication.serial import SerialInterface
 from faultsmith.drivers.positioning import (
     AlarmError,
     NotHomedError,
+    OutOfTravelError,
     SafetyZoneError,
     StageState,
     XYZStage,
@@ -413,6 +414,41 @@ class TestGrblHalMotionAndProtocol:
         with pytest.raises(NotHomedError):
             ctrl.move((10.0, 0.0, 0.0))
 
+    @pytest.mark.parametrize(
+        "target",
+        [
+            (194.5, None, None),
+            (-0.5, None, None),
+            (None, 344.5, None),
+            (None, -0.5, None),
+            (None, None, 0.5),
+            (None, None, -64.5),
+        ],
+    )
+    def test_move_rejects_target_outside_travel(
+        self, target: tuple[float | None, float | None, float | None]
+    ) -> None:
+        """Verify an out-of-range target raises and sends no motion command."""
+        ctrl, fake = _make_controller()
+        ctrl.connect()
+
+        tx_before = len(fake._tx_log)
+        with pytest.raises(OutOfTravelError, match="outside the machine travel"):
+            ctrl.move(target)
+        sent = [b.decode("latin-1") for b in fake._tx_log[tx_before:]]
+        assert not any("G0" in cmd or "G1" in cmd for cmd in sent)
+        assert fake.grbl_state != "Alarm"
+        assert ctrl.get_mpos() == (0.0, 0.0, 0.0)
+
+    def test_move_accepts_target_on_travel_bounds(self) -> None:
+        """Verify targets exactly on the travel bounds are not rejected."""
+        ctrl, fake = _make_controller()
+        ctrl.connect()
+
+        ctrl.move((194.0, 344.0, -64.0), rapid=True)
+
+        assert fake.mpos == pytest.approx([194.0, 344.0, -64.0])
+
     def test_move_waits_for_previous_motion_before_planning(self) -> None:
         """Verify ``move()`` drains a busy stage before reading the start position."""
         ctrl, fake = _make_controller()
@@ -540,9 +576,11 @@ class TestGrblHalMotionAndProtocol:
             ctrl.unlock_alarm()
         fake.suppress_responses = False
 
-        fake.next_gcode_error = "error:9"
-        with pytest.raises(AlarmError, match="Failed to unlock"):
+        fake.next_gcode_error = "error:79"
+        with pytest.raises(AlarmError, match="Failed to unlock") as exc:
             ctrl.unlock_alarm()
+        assert "error:79" in str(exc.value)
+        assert "soft reset (0x18)" in str(exc.value)
 
     def test_z_hop_with_wcs_z_offset_does_not_plunge(self) -> None:
         """Verify Z-hop lifts in MPos and returns to original Z despite WCS offset."""

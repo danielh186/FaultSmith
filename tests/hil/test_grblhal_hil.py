@@ -17,6 +17,7 @@ import pytest
 from faultsmith.devices.grblhal_controller import GrblHalController
 from faultsmith.drivers.positioning import (
     AlarmError,
+    OutOfTravelError,
     SafetyZoneError,
     StageState,
     XYZStageConfig,
@@ -248,7 +249,10 @@ class TestGrblHalMotionHIL:
     def test_soft_limits_match_z_axis_sign_convention(
         self, grblhal_motion_controller: GrblHalController
     ) -> None:
-        """Verify hardware soft limits (``$20=1``) reject positive Z above ``0.0``.
+        """Verify driver and hardware soft limits (``$20=1``) reject Z above ``0.0``.
+
+        ``move()`` rejects the target before sending any G-code, so the
+        firmware limit is exercised with raw G-code that bypasses the driver.
 
         Args:
             grblhal_motion_controller: Homed controller under test.
@@ -259,9 +263,13 @@ class TestGrblHalMotionHIL:
             pytest.skip("Soft limits ($20=1) are not enabled on this controller.")
 
         ctrl.active_coordinate_system = 0
+        with pytest.raises(OutOfTravelError):
+            ctrl.move((None, None, 1.0), absolute=True)
+        assert ctrl.state != StageState.ALARM
+
         try:
-            with pytest.raises(AlarmError):
-                ctrl.move((None, None, 1.0), absolute=True)
+            with pytest.raises(AlarmError, match="exceeds machine travel"):
+                ctrl.send_gcode("G53 G1 Z1.0 F500")
         finally:
             if ctrl.state == StageState.ALARM:
                 ctrl.unlock_alarm(soft_reset=True)

@@ -37,6 +37,12 @@ Coordinate system ``0`` denotes absolute machine coordinates (MPos), while
 through ``G59.3``). Controllers without WCS support set
 :attr:`XYZStageCapabilities.supported_number_of_wcs` to ``0``.
 
+Travel Limits
+-------------
+Implementations must plan **all** segments of a move and check that each one
+ends inside :attr:`XYZStageCapabilities.workspace` before transmitting any
+motion command, raising :class:`OutOfTravelError` otherwise.
+
 Safety Zones and Collision Avoidance
 ------------------------------------
 Callers may define Axis-Aligned Bounding Boxes (:class:`~.geometry.BoundingBox`)
@@ -77,6 +83,10 @@ from .geometry import (
     validate_point3d,
 )
 
+#: Slack in mm when comparing a target with the travel bounds, so that float
+#: rounding does not reject a target exactly on a bound.
+_TRAVEL_TOLERANCE: float = 1e-6
+
 
 class PositioningError(Exception):
     """Base exception for positioning stage operational faults."""
@@ -84,6 +94,10 @@ class PositioningError(Exception):
 
 class SafetyZoneError(PositioningError):
     """Raised when a planned move intersects an unexempted unsafe zone."""
+
+
+class OutOfTravelError(PositioningError):
+    """Raised when a planned move leaves the machine travel range."""
 
 
 class AlarmError(PositioningError):
@@ -589,6 +603,35 @@ class XYZStage(ABC):
             )
         return validated
 
+    def _validate_segments_in_workspace(
+        self, segments: Sequence[PlannedSegment]
+    ) -> None:
+        """Verify that every planned segment ends inside the machine travel range.
+
+        Checking the whole plan before any motion command is sent keeps a
+        multi-segment move from stopping part-way, and avoids the controller
+        raising a travel alarm that needs a reset.
+
+        Args:
+            segments: Ordered sequence of planned MPos motion segments.
+
+        Raises:
+            OutOfTravelError: If any segment ends outside
+                :attr:`XYZStageCapabilities.workspace`.
+        """
+        workspace = self.capabilities.workspace
+        for seg in segments:
+            for axis, (low, value, high) in enumerate(
+                zip(workspace.min_bound, seg.end_mpos, workspace.max_bound, strict=True)
+            ):
+                if low - _TRAVEL_TOLERANCE <= value <= high + _TRAVEL_TOLERANCE:
+                    continue
+                raise OutOfTravelError(
+                    f"Move target {value:.3f} mm on axis {'XYZ'[axis]} is outside "
+                    f"the machine travel range [{low:.3f}, {high:.3f}] mm. "
+                    "No motion command was sent."
+                )
+
     def _validate_segments_safe(self, segments: Sequence[PlannedSegment]) -> None:
         """Verify that every planned segment avoids unexempted unsafe zones.
 
@@ -618,6 +661,7 @@ class XYZStage(ABC):
 __all__ = [
     "AlarmError",
     "NotHomedError",
+    "OutOfTravelError",
     "PositioningError",
     "SafetyZoneError",
     "StageState",
