@@ -357,13 +357,20 @@ class _RecoverableDevice(DummyDevice, Recoverable):
         self.failures: list[Exception] = []
         self.recover_failures: list[Exception] = []
         self.recover_calls: list[Exception] = []
+        self.recover_attempts: list[int] = []
+        self.begin_calls: list[tuple[Exception, int]] = []
         self.events: list[str] = []
         self._voltage: int = 0
         self.restore_voltage_in_recover: int | None = None
 
     @override
-    def _recover(self, error: Exception) -> None:
+    def _begin_recovery(self, error: Exception) -> None:
+        self.begin_calls.append((error, len(self.recover_calls)))
+
+    @override
+    def _recover(self, error: Exception, attempt: int) -> None:
         self.recover_calls.append(error)
+        self.recover_attempts.append(attempt)
         self.events.append("recover")
         if self.recover_failures:
             raise self.recover_failures.pop(0)
@@ -590,3 +597,53 @@ class TestRecoverable:
         assert dev.voltage == 250
         assert len(dev.recover_calls) == 1
         assert dev.events == ["set_voltage:250", "recover", "set_voltage:250"]
+
+    def test_recover_receives_attempt_number(self) -> None:
+        """Verify ``_recover`` receives the attempt number, counted from 1."""
+        dev = _RecoverableDevice()
+        dev.max_recovery_attempts = 3
+        dev.connect()
+        dev.failures = [TimeoutError("first"), TimeoutError("second")]
+
+        assert dev.perform() == "ok"
+        assert dev.recover_attempts == [1, 2]
+
+    def test_begin_recovery_runs_once_per_sequence_before_first_attempt(
+        self,
+    ) -> None:
+        """Verify ``_begin_recovery`` runs once, before the first ``_recover``."""
+        dev = _RecoverableDevice()
+        dev.max_recovery_attempts = 3
+        dev.connect()
+        first = TimeoutError("first")
+        dev.failures = [first, TimeoutError("second")]
+
+        assert dev.perform() == "ok"
+
+        assert len(dev.recover_calls) == 2
+        assert dev.begin_calls == [(first, 0)]
+
+    def test_begin_recovery_skipped_without_failure_or_attempts(self) -> None:
+        """Verify ``_begin_recovery`` is not called when no recovery will run."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        assert dev.perform() == "ok"
+        assert dev.begin_calls == []
+
+        dev.max_recovery_attempts = 0
+        dev.failures = [TimeoutError("no reply")]
+        with pytest.raises(TimeoutError):
+            dev.perform()
+        assert dev.begin_calls == []
+
+    def test_suspend_recovery_runs_operations_directly(self) -> None:
+        """Verify ``_suspend_recovery`` surfaces errors without starting recovery."""
+        dev = _RecoverableDevice()
+        dev.connect()
+        dev.failures = [TimeoutError("no reply")]
+
+        with pytest.raises(TimeoutError, match="no reply"), dev._suspend_recovery():
+            dev.perform()
+
+        assert dev.recover_calls == []
+        assert dev._recovery_depth == 0

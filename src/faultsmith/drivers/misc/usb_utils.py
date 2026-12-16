@@ -102,8 +102,11 @@ __doc_title__ = "USB Utilities"
 import os
 import re
 import stat
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from faultsmith.core import validate_non_negative_finite, validate_positive_finite
 
 #: Default root of the sysfs tree.
 _DEFAULT_SYS_ROOT: Path = Path("/sys")
@@ -496,30 +499,60 @@ class USBPort:
             ) from err
         return [str(dev_root / name) for name in dict.fromkeys(names)]
 
-    def tty(self, *, dev_root: Path = _DEFAULT_DEV_ROOT) -> str:
+    def tty(
+        self,
+        *,
+        dev_root: Path = _DEFAULT_DEV_ROOT,
+        timeout: float = 0.0,
+        poll_interval: float = 0.2,
+    ) -> str:
         """Return the single TTY path of the device on this port.
+
+        When ``timeout > 0``, polls sysfs until a TTY appears (useful right
+        after a USB power cycle while the kernel re-enumerates the device) or
+        ``timeout`` expires.
 
         Args:
             dev_root: Root of the devfs tree. Defaults to ``Path("/dev")``.
+            timeout: Maximum seconds to wait for a TTY to appear. ``0.0``
+                performs a single immediate check. Defaults to ``0.0``.
+            poll_interval: Delay in seconds between polling attempts when
+                ``timeout > 0``. Defaults to ``0.2``.
 
         Returns:
             The TTY path, e.g. ``"/dev/ttyACM0"``.
 
         Raises:
+            TypeError: If ``timeout`` or ``poll_interval`` is a ``bool`` or
+                not a real number.
+            ValueError: If ``timeout`` is negative or non-finite, or
+                ``poll_interval`` is not positive and finite.
             USBDeviceNotFoundError: If no device is connected to this port or
-                the device has no TTY.
+                the device has no TTY (after ``timeout`` expires).
             USBDeviceAmbiguousError: If the device has several TTYs; pick one
                 from :meth:`ttys` instead.
         """
-        ttys = self.ttys(dev_root=dev_root)
-        if not ttys:
-            raise USBDeviceNotFoundError(f"USB device on port {self.name} has no TTY.")
-        if len(ttys) > 1:
-            raise USBDeviceAmbiguousError(
-                f"USB device on port {self.name} has several TTYs "
-                f"({', '.join(ttys)}); pick one from ttys()."
-            )
-        return ttys[0]
+        timeout = validate_non_negative_finite(timeout, "timeout")
+        poll_interval = validate_positive_finite(poll_interval, "poll_interval")
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                ttys = self.ttys(dev_root=dev_root)
+                if not ttys:
+                    raise USBDeviceNotFoundError(
+                        f"USB device on port {self.name} has no TTY."
+                    )
+            except USBDeviceNotFoundError:
+                if timeout == 0.0 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(poll_interval)
+                continue
+            if len(ttys) > 1:
+                raise USBDeviceAmbiguousError(
+                    f"USB device on port {self.name} has several TTYs "
+                    f"({', '.join(ttys)}); pick one from ttys()."
+                )
+            return ttys[0]
 
     def _connected_dir(self) -> Path:
         """Return :attr:`sysfs_dir`, checking that a device is connected.

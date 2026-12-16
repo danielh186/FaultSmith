@@ -267,7 +267,7 @@ Recovery is **explicit, bounded, and visible**:
             self._write_voltage(value)  # OSError / DeviceError -> _recover()
 
         @override
-        def _recover(self, error: Exception) -> None:
+        def _recover(self, error: Exception, attempt: int) -> None:
             self._logger.warning("Resetting hardware after %s", error)
             self.connect()
             self.voltage = self._target_voltage  # runs directly, no recursion

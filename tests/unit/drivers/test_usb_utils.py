@@ -499,6 +499,86 @@ def test_ttys_and_tty_raise_not_found_if_interface_vanishes(
         port.tty()
 
 
+def test_tty_waits_for_device_and_tty_until_timeout(
+    sysfs: _FakeSysfs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ``tty(timeout=...)`` polls until the USB device and TTY appear.
+
+    Args:
+        sysfs: Fake sysfs tree.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    port = USBPort("3-1", sys_root=sysfs.root)
+    sleeps: list[float] = []
+
+    def _fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 1:
+            # USB device appears in sysfs first, without a bound TTY interface yet.
+            sysfs.add_device("3-1")
+        elif len(sleeps) == 2:
+            # CDC/ACM interface finishes binding and exposes the TTY.
+            (port.sysfs_dir / "3-1:1.0" / "tty" / "ttyACM1").mkdir(parents=True)
+
+    monkeypatch.setattr("faultsmith.drivers.misc.usb_utils.time.sleep", _fake_sleep)
+    assert port.tty(timeout=5.0, poll_interval=0.1) == "/dev/ttyACM1"
+    assert sleeps == [0.1, 0.1]
+
+
+def test_tty_timeout_expires_with_not_found(
+    sysfs: _FakeSysfs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify ``tty(timeout=...)`` raises ``USBDeviceNotFoundError`` on expiry.
+
+    Args:
+        sysfs: Fake sysfs tree.
+        monkeypatch: Pytest monkeypatch fixture.
+    """
+    port = USBPort("3-1.4", sys_root=sysfs.root)
+    ticks = iter([0.0, 0.5, 1.0])
+    monkeypatch.setattr(
+        "faultsmith.drivers.misc.usb_utils.time.monotonic", lambda: next(ticks)
+    )
+    monkeypatch.setattr("faultsmith.drivers.misc.usb_utils.time.sleep", lambda _s: None)
+
+    with pytest.raises(USBDeviceNotFoundError):
+        port.tty(timeout=1.0, poll_interval=0.2)
+
+
+@pytest.mark.parametrize(
+    ("timeout", "poll_interval", "exc_type", "match"),
+    [
+        (-1.0, 0.2, ValueError, "timeout"),
+        (float("nan"), 0.2, ValueError, "timeout"),
+        (float("inf"), 0.2, ValueError, "timeout"),
+        (True, 0.2, TypeError, "timeout"),
+        (1.0, 0.0, ValueError, "poll_interval"),
+        (1.0, -0.1, ValueError, "poll_interval"),
+        (1.0, float("nan"), ValueError, "poll_interval"),
+        (1.0, True, TypeError, "poll_interval"),
+    ],
+)
+def test_tty_rejects_invalid_wait_parameters(
+    sysfs: _FakeSysfs,
+    timeout: float,
+    poll_interval: float,
+    exc_type: type[Exception],
+    match: str,
+) -> None:
+    """Verify ``tty()`` validates ``timeout`` and ``poll_interval``.
+
+    Args:
+        sysfs: Fake sysfs tree.
+        timeout: Timeout value under test.
+        poll_interval: Poll interval value under test.
+        exc_type: Expected exception type.
+        match: Expected substring in the exception message.
+    """
+    port = USBPort("3-1.4", sys_root=sysfs.root)
+    with pytest.raises(exc_type, match=match):
+        port.tty(timeout=timeout, poll_interval=poll_interval)
+
+
 # ---------------------------------------------------------------------------- #
 #                              find_all() & find()                             #
 # ---------------------------------------------------------------------------- #

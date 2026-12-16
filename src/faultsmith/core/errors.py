@@ -12,6 +12,9 @@ Exceptions
 * :class:`DeviceError`: Raised explicitly by device code when hardware
   misbehaves (e.g., unexpected response, readback mismatch, or chained
   ``from err`` around a low-level failure).
+* :class:`SDKError`: Subclass of :class:`DeviceError` raised when a third-party
+  vendor SDK raises an unexpected exception, automatically making it
+  recoverable and distinguishable from FaultSmith-originated errors.
 * :class:`NotConnectedError`: Raised when an operation requiring an active
   connection is called before ``connect()``. Derives from
   :class:`RuntimeError`, not :class:`OSError`.
@@ -84,6 +87,17 @@ class DeviceError(Exception):
         super().__init__(f"[{_source_of(device)}] {message}")
 
 
+class SDKError(DeviceError):
+    """Raised when a third-party vendor SDK raises an unexpected exception.
+
+    Subclasses :class:`DeviceError` so vendor SDK failures are automatically
+    covered by :attr:`~faultsmith.devices.abstract.Recoverable.recoverable_errors`
+    while remaining clearly distinguishable in logs and tracebacks from
+    FaultSmith-originated hardware errors. Always chain the original vendor
+    exception via ``raise SDKError(...) from err``.
+    """
+
+
 class NotConnectedError(RuntimeError):
     """Raised when an operation requiring an active connection is called disconnected.
 
@@ -149,6 +163,7 @@ def error_origin(err: BaseException) -> object | None:
 __all__ = [
     "DeviceError",
     "NotConnectedError",
+    "SDKError",
     "error_origin",
     "tag_error",
 ]

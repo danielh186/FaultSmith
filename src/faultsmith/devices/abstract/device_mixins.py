@@ -13,7 +13,8 @@ from __future__ import annotations
 __doc_title__ = "Device Mixins"
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from functools import wraps
 from typing import Any
 
@@ -57,8 +58,48 @@ class Recoverable(ABC):
     #: Structured component logger provided by the concrete device or driver.
     _logger: SourceLogger
 
+    def _begin_recovery(self, error: Exception) -> None:
+        """Prepare a recovery sequence before its first :meth:`_recover` attempt.
+
+        Called exactly once per failed :func:`recoverable` call, before the
+        first of up to :attr:`max_recovery_attempts` :meth:`_recover`
+        attempts. Override it to snapshot the pre-fault state: a failed
+        :meth:`_recover` attempt may already have changed the tracked state
+        (for example by disarming or resetting), so a snapshot taken inside
+        :meth:`_recover` would restore that half-recovered state on the next
+        attempt instead of the state before the fault. The default does
+        nothing.
+
+        Args:
+            error: Recoverable exception that started the recovery sequence.
+        """
+        return None
+
+    @contextmanager
+    def _suspend_recovery(self) -> Generator[None]:
+        """Turn off automatic recovery for this device inside a ``with`` block.
+
+        Inside the block, errors go straight to the caller instead of starting
+        :meth:`_recover` and a retry. Use it where retrying would be pointless
+        or harmful.
+
+        Examples:
+            .. code-block:: python
+
+                with self._suspend_recovery():
+                    self.disconnect()  # a failing disarm() is not retried
+
+        Yields:
+            None: Control passes to the ``with`` block.
+        """
+        self._recovery_depth += 1
+        try:
+            yield
+        finally:
+            self._recovery_depth -= 1
+
     @abstractmethod
-    def _recover(self, error: Exception) -> None:
+    def _recover(self, error: Exception, attempt: int) -> None:
         """Restore the device to its exact pre-fault state after a hardware error.
 
         Because :func:`recoverable` retries transparently and returns normally
@@ -66,10 +107,17 @@ class Recoverable(ABC):
         the device was in before the failure (such as voltage, pulse
         parameters, trigger mode, and armed state). Operations whose pre-fault
         state cannot be restored faithfully must not be decorated with
-        :func:`recoverable`.
+        :func:`recoverable`. Restore the snapshot taken in
+        :meth:`_begin_recovery`, not the current tracked state, because an
+        earlier failed attempt may have changed it.
+
+        Use ``attempt`` to escalate later attempts, for example to power-cycle
+        the device only when an earlier attempt failed.
 
         Args:
             error: Recoverable exception that triggered recovery.
+            attempt: Number of this recovery attempt, counted from 1 up to
+                :attr:`max_recovery_attempts`.
         """
 
 
@@ -122,6 +170,8 @@ def _run_with_recovery[T](
 
     method_name = getattr(method, "__name__", repr(method))
     max_attempts = max(0, target.max_recovery_attempts)
+    if max_attempts > 0:
+        target._begin_recovery(last_err)
     for attempt in range(1, max_attempts + 1):
         target._logger.warning(
             "%s() failed (%s: %s), recovering (attempt %d/%d)",
@@ -132,7 +182,7 @@ def _run_with_recovery[T](
             max_attempts,
         )
         try:
-            target._recover(last_err)
+            target._recover(last_err, attempt)
             result = method(*args, **kwargs)
         except Exception as err:
             if not _is_recoverable(target, err):
@@ -214,7 +264,7 @@ def recoverable[**P, T](method: Callable[P, T]) -> Callable[P, T]:
                 def arm(self) -> None: ...
 
                 @override
-                def _recover(self, error: Exception) -> None:
+                def _recover(self, error: Exception, attempt: int) -> None:
                     self.connect()
     """
 
